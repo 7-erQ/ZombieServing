@@ -119,13 +119,13 @@ function markers(scene) {
 }
 
 function titleCast() {
-  const hero = { x:-2.35, z:-1.18, walk:0.54, facing:-0.35, hurt:0 }
+  const hero = { x:-2.35, z:-1.18, lastShot:-1, facing:-0.35, hurt:0 }
   const enemies = [
     [-4.7,2.6],[-4.9,4.09],[-1.2,5.1],[0.1,6.7],[0.8,5.71],[3.4,3.5],
     [-3.1,7.1],[1.76,8.53],[2.87,7.83],[3.61,8.55],[-1.3,9],[-2,11.8],
     [4.3,-2.7],[5.5,-2.1],[3.2,-4.1],[2.7,-5.2],[-3.7,-5.4],[-1.3,-6.8],
     [-0.3,-7.6],[1.2,-6.1],[-3.23,4.28],[-2.2,6.5],[-5.4,7.4]
-  ].map(([x,z],i) => ({ x,z, id:i+1, facing:Math.atan2(x,z), walk:2.5*i, hurt:0,
+  ].map(([x,z],i) => ({ x,z, id:i+1, facing:Math.atan2(x,z), stepOffset:i*0.413%1, hurt:0,
     attack:0, kind:i%7===4 ? 'runner' : 'walker' }))
   return { hero, truck:{ z:0 }, enemies }
 }
@@ -171,7 +171,7 @@ export async function createScene(canvas) {
   resize()
   window.addEventListener('resize',resize)
 
-  function render(run, time, dt) {
+  function render(run, time, dt, deathAge = 0) {
     if (run && run.phase !== 'playing' && !dt && !resized) return
     resized = false
     const menu = !run, game = run ?? intro
@@ -183,7 +183,6 @@ export async function createScene(canvas) {
       const side = portrait ? 0 : r*camera.aspect*0.084
       center.set(Math.cos(yaw)*side,portrait ? -1.13 : 0.81,-Math.sin(yaw)*side)
       camera.position.set(-Math.sin(yaw)*r, r*0.734,-Math.cos(yaw)*r).add(center)
-      for (const e of game.enemies) e.walk = 2.5*e.id + Math.sin(time*1.1+e.id)*0.21
     } else {
       const height = Math.max(34,Math.min(57,46/camera.aspect))
       center.set(game.hero.x*0.43,0.31,z-0.72+(game.hero.z-z)*0.54)
@@ -196,9 +195,9 @@ export async function createScene(canvas) {
     terrain.update(z)
     truck(game.truck,time,menu)
     mark(game,menu,time)
-    fx.update(game,time,dt,camera,menu)
-    cast(game.hero,game.enemies,time,fx.fallen)
+    cast.update(game.hero,game.enemies,game.time ?? time,fx.fallen,deathAge)
+    fx.update(game,time,dt,camera,menu,cast)
     post.draw(scene,camera,menu)
   }
-  return { render, event:fx.event, reset:fx.reset }
+  return { render, event:fx.event, reset:fx.reset, fallDuration:cast.fallDuration }
 }

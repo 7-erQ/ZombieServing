@@ -2,6 +2,7 @@ export const DISTANCE = 270
 export const GATE_Z = -DISTANCE + 2.65
 export const RADIUS = 5
 export const DASH_COOLDOWN = 3
+export const ATTACK_COOLDOWN = 1
 export const WAVES = [65, 140, 220]
 export const STEP = 1 / 60
 
@@ -61,7 +62,7 @@ function avoidScenery(actor,radius) {
 
 export function createGame(random = Math.random, emit = () => {}) {
   const hero = {
-    x: 2.4, z: 0.85, hp: 100, maxHp: 100, facing: 0, walk: 0,
+    x: 2.4, z: 0.85, hp: 100, maxHp: 100, facing: 0, lastShot: -1,
     dash: 0, cooldown: 0, dx: 0, dz: -1, hurt: 0
   }
   const truck = { x: 0, z: 0, hp: 160, maxHp: 160, hurt: 0 }
@@ -80,7 +81,7 @@ export function createGame(random = Math.random, emit = () => {}) {
     const heavy = kind === 'heavy', runner = kind === 'runner'
     const progress = game.distance / DISTANCE
     enemies.push({
-      id: ++serial, kind, x, z, walk: random() * 6.28, facing: Math.PI,
+      id: ++serial, kind, x, z, stepOffset: random(), facing: Math.PI,
       speed: (runner ? 3.7 : heavy ? 1.6 : 1.36) + random() * 0.48 + progress * 0.5,
       hp: heavy ? 95 + progress * 80 : runner ? 19 + progress * 12 : 21 + progress * 13,
       attack: 0, hurt: 0, radius: heavy ? 0.5 : 0.3
@@ -128,7 +129,6 @@ export function createGame(random = Math.random, emit = () => {}) {
     const stride = (hero.dash ? 17 : length > 0 ? 5.7 : 0) * dt
     hero.x = clamp(hero.x + hero.dx * stride, -7.5, 7.5)
     hero.z = clamp(hero.z + hero.dz * stride, truck.z - 9, truck.z + 9)
-    hero.walk += stride * 2.6
     avoidScenery(hero,0.34)
     game.moving = dist(hero, truck) <= RADIUS
     if (game.moving) truck.z = Math.max(-DISTANCE, truck.z - 2.4 * dt)
@@ -165,6 +165,7 @@ export function createGame(random = Math.random, emit = () => {}) {
     }
     near.sort((a, b) => dist(a, hero) - dist(b, hero))
     hero.facing = Math.atan2(hero.x - near[0].x, hero.z - near[0].z)
+    hero.lastShot = game.time
     fireIn = 1 / (3.3 * (1 + ranks.rapid * 0.35))
     volleys++
     for (const target of near.slice(0, 1 + ranks.multi)) {
@@ -204,7 +205,6 @@ export function createGame(random = Math.random, emit = () => {}) {
       const stride = e.speed * dt
       e.x -= Math.sin(e.facing) * stride
       e.z -= Math.cos(e.facing) * stride
-      e.walk += stride * (e.kind === 'runner' ? 3.3 : 2.5)
       for (let j = i + 1; j < enemies.length; j++) {
         const b = enemies[j], dx = e.x - b.x, dz = e.z - b.z
         const d2 = dx * dx + dz * dz
@@ -217,13 +217,15 @@ export function createGame(random = Math.random, emit = () => {}) {
         b.z -= dz * push
       }
       avoidScenery(e,e.radius)
-      const touchingTruck = outsideCar(e, truck, e.radius) < e.radius + 0.18
+      const truckGap = outsideCar(e, truck, e.radius) - (e.radius + 0.18)
+      const heroGap = hero.dash ? Infinity : dist(e, hero) - (e.radius + 0.54)
+      e.contactIn = Math.min(heroGap,truckGap) / e.speed
       if (e.attack > 0) continue
-      const victim = !hero.dash && dist(e, hero) < e.radius + 0.54 ? hero : touchingTruck ? truck : null
+      const victim = heroGap < 0 ? hero : truckGap < 0 ? truck : null
       if (!victim || victim.hurt > 0) continue
       victim.hp = Math.max(0, victim.hp - (e.kind === 'heavy' ? 18 : 8) * 0.75 ** ranks.armor)
       victim.hurt = 0.36
-      e.attack = 1
+      e.attack = ATTACK_COOLDOWN
       emit('hurt', victim)
     }
   }

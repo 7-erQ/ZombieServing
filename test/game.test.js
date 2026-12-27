@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGame, STEP, DISTANCE, GATE_Z, RADIUS, WAVES, wrecks } from '../src/game.js'
+import { createGame, STEP, DISTANCE, GATE_Z, RADIUS, WAVES, wrecks, ATTACK_COOLDOWN } from '../src/game.js'
 
 function seededGame(seed = 1) {
   return createGame(() => {
@@ -46,6 +46,26 @@ test('auto-fire targets nearest, upgrade freezes the run and applies exactly onc
   assert.equal(game.level, 2)
   assert.equal(game.ranks[key], 1)
   assert.equal(game.phase, 'playing')
+})
+
+test('a volley shares one recoil time and melee windup precedes damage', () => {
+  const shots = []
+  const game = createGame(() => 0.5,(type,unit) => {
+    if (type === 'shot') shots.push(unit.lastShot)
+  })
+  game.ranks.multi = 1
+  const { hero, enemies } = game
+  const attacker = enemies[0]
+  Object.assign(attacker,{ x:hero.x+1.1, z:hero.z, speed:1.6, hp:200 })
+  game.step(STEP,idle)
+  assert.deepEqual(shots,[STEP,STEP])
+  assert.ok(attacker.contactIn > 0 && attacker.contactIn < 0.26)
+  assert.equal(hero.hp,hero.maxHp)
+  for (let i=0; i<15 && hero.hp===hero.maxHp; i++) game.step(STEP,idle)
+  assert.equal(attacker.attack,ATTACK_COOLDOWN)
+  assert.ok(attacker.contactIn <= 0)
+  assert.equal(hero.hp,hero.maxHp-8)
+  assert.equal(hero.lastShot,STEP)
 })
 
 for (const target of ['hero', 'truck']) {

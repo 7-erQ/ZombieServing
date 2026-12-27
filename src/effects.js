@@ -2,7 +2,6 @@ import * as T from 'three'
 import { RADIUS } from './game.js'
 import { canvasMap, seeded } from './geometry.js'
 
-const up = new T.Vector3(0,1,0)
 const flat = new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2)
 const forward = new T.Vector3(0,0,1)
 const temp = new T.Object3D(), tint = new T.Color(), direction = new T.Vector3()
@@ -68,20 +67,19 @@ export function effects(scene, soft, fireSites) {
 
   function event(type, a, b) {
     if (type === 'pulse') shock = 0.42
-    if (type === 'shot' || type === 'arc') {
+    if (type === 'shot') {
+      const end = new T.Vector3(b.x,b.kind === 'heavy' ? 1.62 : 1.18,b.z)
+      particles.push({type,age:0,end,life:0.073})
+    }
+    if (type === 'arc') {
       const from = new T.Vector3(a.x,1.28,a.z)
       const to = new T.Vector3(b.x,b.kind === 'heavy' ? 1.62 : 1.18,b.z)
-      if (type === 'shot') {
-        from.set(0.128,1.33,-1.08).applyAxisAngle(up,a.facing)
-        from.x += a.x
-        from.z += a.z
-      }
-      const count = type === 'shot' ? 1 : 6
+      const count = 6
       let current = from
       for (let i = 1; i <= count; i++) {
         const end = from.clone().lerp(to,i/count)
         if (i < count) end.y += (rng()-0.5)*0.47
-        particles.push({ type, age:0, start:current, end, life: type==='shot' ? 0.073 : 0.125 })
+        particles.push({ type, age:0, start:current, end, life:0.125 })
         current = end
       }
     }
@@ -93,26 +91,26 @@ export function effects(scene, soft, fireSites) {
       }
       if (type === 'kill') {
         particles.push({ type:'xp',age:0,x:a.x,z:a.z,life:0.45 })
-        fallen.push({ unit:a, age:0 })
+        fallen.push({ unit:a, age:0, center:new T.Vector3() })
       }
     }
   }
 
-  function update(game, time, dt, camera, menu) {
+  function update(game, time, dt, camera, menu, {muzzle,center}) {
     const { truck, hero, enemies } = game
     const face = camera.quaternion
     for (const set of sets) set.mesh.count = 0
     shadows.draw(0,0.024,truck.z,4.35,7.21,1,flat,0x110d0d)
     shadows.draw(0,0.026,truck.z,3.85,5.98,1,flat,0x110d0d)
-    shadows.draw(hero.x,0.029,hero.z,1.28,1.04,1,flat,0x1b1310)
+    shadows.draw(center.x,0.029,center.z,1.28,1.04,1,flat,0x1b1310)
     for (const e of enemies) shadows.draw(e.x,0.024,e.z,1.34,1.19,1,flat,0x191615)
     for (let i=fallen.length-1;i>=0;i--) {
       const body = fallen[i]
       body.age += dt
       if (body.age >= 1.32) { fallen.splice(i,1); continue }
-      const {x,z,facing} = body.unit
+      const {x,z} = body.center
       const k = Math.min(2.3, (1.32-body.age)*7)
-      shadows.draw(x+Math.sin(facing),0.025,z+Math.cos(facing),k,k,1,flat,0x421711)
+      shadows.draw(x,0.025,z,k,k,1,flat,0x421711)
     }
     for (const [x,y,z,k] of motes) {
       embers.draw((x+time*0.75+17)%34-17,y+0.26*Math.sin(time+x),truck.z+z,k,k,1,face,0xffde94,0.59)
@@ -151,6 +149,7 @@ export function effects(scene, soft, fireSites) {
       const p = particles[i], age = p.age, f = age/p.life
       p.age += dt
       if (f > 1) { particles.splice(i,1); continue }
+      if (p.type === 'shot' && !p.start) p.start = muzzle.clone()
       if (p.start) {
         const { start:a, end:b } = p
         const k = 0.013+0.033*(1-f)

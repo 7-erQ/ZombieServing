@@ -4,7 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 const loader = new GLTFLoader().setPath('/models/')
 
 export async function loadModel(name) {
-  const { scene } = await loader.loadAsync(name + '.glb')
+  const { scene, animations } = await loader.loadAsync(name + '.glb')
+  scene.animations = animations
   scene.traverse(part => {
     if (!part.isMesh) return
     part.castShadow = part.receiveShadow = true

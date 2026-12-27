@@ -8,7 +8,7 @@ const sound = soundEffects()
 const keys = new Set()
 const input = { x:0, z:0, dash:false }
 let game, scene, pointer, motorOn = false
-let clock = 0, last = 0, accumulator = 0
+let clock = 0, last = 0, accumulator = 0, deathAge = 0
 
 for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = icon(node.dataset.icon)
 for (const d of WAVES) {
@@ -177,6 +177,7 @@ function start() {
   $('hud').hidden = $('pause').hidden = false
   last = performance.now()
   accumulator = 0
+  deathAge = 0
 }
 
 function clearInput() {
@@ -258,7 +259,7 @@ function frame(now) {
     if (game.phase !== 'playing') {
       clearInput()
       if (game.phase === 'upgrade') showChoices()
-      else results()
+      else if (game.hero.hp > 0) results()
     }
   }
   const moving = game?.phase === 'playing' && game.moving
@@ -266,7 +267,12 @@ function frame(now) {
     motorOn = moving
     sound.motor(moving)
   }
-  scene.render(game,clock,active ? elapsed : 0)
+  const falling = game?.hero.hp === 0 && deathAge < scene.fallDuration
+  if (falling) {
+    deathAge = Math.min(scene.fallDuration,deathAge+elapsed)
+    if (deathAge === scene.fallDuration) results()
+  }
+  scene.render(game,clock,active || falling ? elapsed : 0,game?.hero.hp === 0 ? deathAge : 0)
   requestAnimationFrame(frame)
 }
 
