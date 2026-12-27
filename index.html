@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#171711">
+  <link rel="icon" href="/road.svg">
+  <title>灰烬公路 · ASHEN ROAD</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <canvas id="world" aria-label="荒原公路护送战场"></canvas>
+  <div id="loading" class="layer"><img src="/road.svg" alt=""><p>正在装载补给…</p></div>
+  <main id="menu" class="layer" hidden>
+    <div class="start-copy">
+      <div class="brand"><img src="/road.svg" alt="">ASHEN ROAD<span></span></div>
+      <h1>灰烬公路</h1>
+      <p>穿越尸潮，护送补给车抵达 <b>07</b> 号避难所。</p>
+      <div class="actions">
+        <button id="start" class="primary"><i data-icon="play"></i>开始护送<i data-icon="chevrons"></i></button>
+        <button id="help" class="quiet"><i data-icon="book"></i>操作指南</button>
+      </div>
+    </div>
+  </main>
+  <div id="hud" hidden>
+    <section id="vitals">
+      <div class="stat"><i data-icon="person"></i><div><div class="row">幸存者<span id="hp"></span></div><div class="track"><div id="life"></div></div></div></div>
+      <div class="stat"><i data-icon="truck"></i><div><div class="row">补给车<span id="vp"></span></div><div class="track"><div id="hull"></div></div></div></div>
+    </section>
+    <section id="route">
+      <div class="row"><span><i data-icon="flag"></i>07 号避难所</span><span id="remaining"></span></div>
+      <div id="distance" class="track"><div id="progress"></div></div>
+    </section>
+    <div id="dead"><i data-icon="skull"></i><span id="kills"></span></div>
+    <div id="notice" hidden></div>
+    <section id="experience"><div class="row"><strong id="level"></strong><span id="xp"></span></div><div class="track"><div id="xpFill"></div></div></section>
+    <div id="inventory"></div>
+    <div id="stick" hidden><div></div></div>
+    <button id="dash" aria-label="冲刺"><i data-icon="dash"></i><span>空格</span></button>
+  </div>
+  <aside id="tools" hidden>
+    <button id="sound" aria-label="关闭音效"></button>
+    <button id="fullscreen" aria-label="全屏"><i data-icon="expand"></i></button>
+    <button id="pause" aria-label="暂停" hidden><i data-icon="pause"></i></button>
+  </aside>
+  <div id="modal" class="layer" hidden>
+    <section id="panel" role="dialog" aria-modal="true" aria-labelledby="heading">
+      <div class="eyebrow" id="eyebrow"></div>
+      <h2 id="heading"></h2>
+      <div id="content"></div>
+      <div class="actions" id="options"></div>
+    </section>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

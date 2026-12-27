@@ -1,0 +1,281 @@
+import { createScene } from './scene.js'
+import { createGame, STEP, DISTANCE, DASH_COOLDOWN, WAVES, upgrades } from './game.js'
+import { icon } from './icons.js'
+import { soundEffects } from './sound.js'
+
+const $ = id => document.getElementById(id)
+const sound = soundEffects()
+const keys = new Set()
+const input = { x:0, z:0, dash:false }
+let game, scene, pointer, motorOn = false
+let clock = 0, last = 0, accumulator = 0
+
+for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = icon(node.dataset.icon)
+for (const d of WAVES) {
+  const marker = document.createElement('span')
+  marker.style.left = d/DISTANCE*100+'%'
+  $('distance').append(marker)
+}
+function tool(id, name, label) {
+  const el = $(id)
+  el.innerHTML = icon(name)
+  el.title = label
+  el.setAttribute('aria-label',label)
+}
+tool('sound','audio','关闭音效')
+$('sound').onclick = () => {
+  const on = sound.toggle()
+  tool('sound',on ? 'audio' : 'mute', on ? '关闭音效' : '打开音效')
+  if (on) sound.motor(motorOn)
+  sound.play('select')
+}
+$('fullscreen').hidden = !document.fullscreenEnabled
+$('fullscreen').onclick = async () => {
+  if (document.fullscreenElement) await document.exitFullscreen()
+  else await document.documentElement.requestFullscreen()
+}
+document.addEventListener('fullscreenchange',() => {
+  const full = document.fullscreenElement
+  tool('fullscreen',full ? 'shrink' : 'expand',full ? '退出全屏' : '全屏')
+})
+$('pause').title = '暂停 (Esc)'
+$('fullscreen').title = '全屏'
+
+function updateText(id,value) {
+  if ($(id).textContent !== String(value)) $(id).textContent = value
+}
+
+function hud() {
+  const { hero,truck,xp,required,moving,level,kills,distance,warning } = game
+  const health = (unit,label,bar) => {
+    updateText(label, Math.ceil(unit.hp)+' / '+unit.maxHp)
+    $(bar).style.width = unit.hp/unit.maxHp*100+'%'
+    $(bar).classList.toggle('low',unit.hp/unit.maxHp<0.3)
+  }
+  health(hero,'hp','life')
+  health(truck,'vp','hull')
+  updateText('level','LV. '+String(level).padStart(2,'0'))
+  updateText('xp',xp+' / '+required)
+  $('xpFill').style.width = Math.min(1,xp/required)*100+'%'
+  updateText('remaining',Math.ceil(DISTANCE-distance)+' m')
+  $('progress').style.width = distance/DISTANCE*100+'%'
+  updateText('kills',kills)
+  const notice = warning > 0 ? '前方尸潮来袭' : !moving ? '靠近补给车，继续前进' :
+    game.time < 5 ? '跟随车辆，留在金色护送圈内' : ''
+  $('notice').hidden = !notice
+  $('notice').classList.toggle('alert',warning>0)
+  updateText('notice',notice)
+  const cooldown = hero.cooldown
+  $('dash').disabled = cooldown>0
+  $('dash').style.setProperty('--ready',(1-cooldown/DASH_COOLDOWN)*360+'deg')
+  const label = cooldown ? cooldown.toFixed(1)+'s' :
+    matchMedia('(pointer:coarse)').matches ? '冲刺' : '空格'
+  if ($('dash').lastElementChild.textContent !== label) $('dash').lastElementChild.textContent = label
+  $('hud').style.setProperty('--damage',Math.max(hero.hurt,truck.hurt)*1.3)
+}
+
+function inventory() {
+  $('inventory').innerHTML = Object.entries(game.ranks).filter(([,rank])=>rank)
+    .map(([key,rank])=>`<span title="${upgrades[key].name}">${icon(upgrades[key].icon)}<b>${rank}</b></span>`).join('')
+}
+
+function dialog(kicker,title,content,actions = []) {
+  $('tools').hidden = true
+  $('modal').hidden = false
+  $('eyebrow').textContent = kicker
+  $('heading').textContent = title
+  $('content').innerHTML = content
+  $('options').replaceChildren()
+  actions.forEach(([label,run],i) => {
+    const button = document.createElement('button')
+    button.className = i === 0 ? 'primary' : 'quiet'
+    button.onclick = run
+    button.textContent = label
+    $('options').append(button)
+  })
+}
+function closeDialog() {
+  $('tools').hidden = false
+  $('modal').hidden = true
+  $('content').replaceChildren()
+  $('options').replaceChildren()
+  document.activeElement.blur()
+}
+
+function help() {
+  dialog('FIELD MANUAL','操作指南',`
+    <div class="guide">
+      <p>${icon('truck')}<span>留在金色圈内，补给车会自动前进。离开后停车，返回即可继续。守在车头两侧，更容易截住尸潮。</span></p>
+      <p>${icon('dash')}<span><b>WASD / 方向键</b> 或按住拖动来移动。按<b>空格</b>或点冲刺按钮，短时间避开伤害。</span></p>
+      <p>${icon('ammo')}<span>步枪自动攻击最近的丧尸。击杀获得经验，升级时点选强化或按 <b>1 / 2 / 3</b>。</span></p>
+      <p>${icon('flag')}<span>护送车辆抵达 07 号避难所。人或车生命归零则失败。按 <b>Esc</b> 暂停。</span></p>
+    </div>`,[['开始护送',start],['返回',closeDialog]])
+}
+function showChoices() {
+  sound.play('upgrade')
+  const cards = game.choices.map((key,i)=>{
+    const u = upgrades[key], rank = game.ranks[key]
+    return `<button class="card"><span class="card-meta"><span>LV. ${rank+1}</span><kbd>${i+1}</kbd></span>
+      ${icon(u.icon)}<strong>${u.name}</strong><span>${rank && u.next ? u.next : u.text}</span></button>`
+  })
+  dialog('LEVEL UP   /   LV. '+(game.level+1),'选择一项强化','<div id="choices">'+cards.join('')+'</div>')
+  document.querySelectorAll('.card').forEach((btn,i)=>btn.onclick=()=>choose(i))
+}
+function choose(i) {
+  if (game?.phase !== 'upgrade') return
+  game.choose(i)
+  inventory()
+  sound.play('select')
+  closeDialog()
+}
+
+function results() {
+  const won = game.phase === 'won'
+  const reason = won ? '补给车已安全驶入 07 号避难所。' :
+    game.hero.hp <= 0 ? '幸存者倒下了，护送任务中断。' : '补给车已被摧毁，护送任务中断。'
+  dialog(won ? 'MISSION COMPLETE' : 'MISSION FAILED',won ? '护送成功' : '护送失败',
+    `<p>${reason}</p><div class="results"><span>护送距离<b>${Math.floor(game.distance)} m</b></span>
+    <span>击杀丧尸<b>${game.kills}</b></span><span>等级<b>LV. ${game.level}</b></span></div>`,
+    [['再次护送',start],['返回主菜单',menu]])
+}
+
+function pause() {
+  if (game?.phase !== 'playing') return
+  clearInput()
+  game.phase = 'paused'
+  sound.motor(false)
+  motorOn = false
+  dialog('PAUSED','暂停护送','<p>按 Esc 继续护送</p>',[['继续护送',resume],['重新开始',start],['返回主菜单',menu]])
+}
+function resume() {
+  closeDialog()
+  game.phase = 'playing'
+  sound.unlock()
+}
+
+function menu() {
+  closeDialog()
+  clearInput()
+  game = null
+  scene.reset()
+  $('menu').hidden = false
+  $('hud').hidden = $('pause').hidden = true
+}
+function start() {
+  closeDialog()
+  clearInput()
+  sound.unlock()
+  sound.play('select')
+  scene.reset()
+  game = createGame(Math.random,(type,a,b)=>{
+    scene.event(type,a,b)
+    sound.play(type)
+  })
+  inventory()
+  hud()
+  $('menu').hidden = true
+  $('hud').hidden = $('pause').hidden = false
+  last = performance.now()
+  accumulator = 0
+}
+
+function clearInput() {
+  keys.clear()
+  pointer = null
+  $('stick').hidden = true
+  input.x = input.z = 0
+  input.dash = false
+}
+$('start').onclick = start
+$('help').onclick = help
+$('pause').onclick = pause
+$('dash').onclick = () => { input.dash = true }
+window.addEventListener('blur', () => { clearInput(); pause() })
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
+
+window.addEventListener('keydown',e=>{
+  if (!scene || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
+  if (e.code === 'Escape') {
+    if (!game) closeDialog()
+    else if (game.phase === 'paused') resume()
+    else pause()
+    return
+  }
+  if (e.code === 'Enter' && e.target.tagName !== 'BUTTON') {
+    if (!game || ['won','lost'].includes(game.phase)) start()
+    else if (game.phase === 'paused') resume()
+    return
+  }
+  if (game?.phase === 'upgrade' && /^[123]$/.test(e.key)) choose(Number(e.key)-1)
+  else if (game?.phase === 'playing') {
+    keys.add(e.code)
+    if (e.code === 'Space') {
+      e.preventDefault()
+      input.dash = true
+    }
+  }
+})
+window.addEventListener('keyup',e=>keys.delete(e.code))
+$('world').addEventListener('pointerdown',e=>{
+  if (game?.phase !== 'playing' || pointer || e.button !== 0) return
+  $('world').setPointerCapture(e.pointerId)
+  pointer = { id:e.pointerId,x:e.clientX,y:e.clientY }
+  $('stick').hidden = false
+  $('stick').style.left = e.clientX+'px'
+  $('stick').style.top = e.clientY+'px'
+  $('stick').firstElementChild.style.transform = ''
+})
+$('world').addEventListener('pointermove',e=>{
+  if (pointer?.id !== e.pointerId) return
+  const dx = e.clientX-pointer.x, dy = e.clientY-pointer.y
+  const length = Math.hypot(dx,dy)
+  input.x = length > 6 ? dx/length : 0
+  input.z = length > 6 ? dy/length : 0
+  const k = Math.min(32,length)
+  $('stick').firstElementChild.style.transform = `translate(${input.x*k}px,${input.z*k}px)`
+})
+$('world').addEventListener('lostpointercapture', e=>{
+  if (pointer?.id === e.pointerId) clearInput()
+})
+
+function frame(now) {
+  const active = game?.phase === 'playing'
+  const elapsed = Math.max(0, Math.min((now-last)/1000,0.1))
+  last = now
+  if (!game || active) clock += elapsed
+  if (active) {
+    if (!pointer) {
+      input.x = Number(keys.has('KeyD')||keys.has('ArrowRight')) - Number(keys.has('KeyA')||keys.has('ArrowLeft'))
+      input.z = Number(keys.has('KeyS')||keys.has('ArrowDown')) - Number(keys.has('KeyW')||keys.has('ArrowUp'))
+    }
+    accumulator += elapsed
+    while (accumulator >= STEP && game.phase === 'playing') {
+      game.step(STEP,input)
+      accumulator -= STEP
+      input.dash = false
+    }
+    hud()
+    if (game.phase !== 'playing') {
+      clearInput()
+      if (game.phase === 'upgrade') showChoices()
+      else results()
+    }
+  }
+  const moving = game?.phase === 'playing' && game.moving
+  if (moving !== motorOn) {
+    motorOn = moving
+    sound.motor(moving)
+  }
+  scene.render(game,clock,active ? elapsed : 0)
+  requestAnimationFrame(frame)
+}
+
+try {
+  scene = await createScene($('world'))
+  menu()
+  frame(performance.now())
+  $('loading').hidden = true
+} catch (error) {
+  $('loading').querySelector('p').textContent = '场景加载失败，请检查本地服务和 WebGL 2 支持后刷新页面。'
+  console.error(error)
+}
