@@ -3,11 +3,11 @@ import { DISTANCE, GATE_Z, WAVES, wrecks } from './game.js'
 import { canvasMap, loadModel, model, seeded, solid } from './geometry.js'
 
 async function terrain(scene) {
-  const loader = new T.TextureLoader()
+  const loader = new T.TextureLoader().setPath(import.meta.env.BASE_URL + 'textures/')
   const [asphalt, dirt, sand] = await Promise.all([
     'aerial_asphalt_01_diff_2k', 'dry_ground_rocks_diff_1k', 'gravelly_sand_diff_1k'
   ].map(async name => {
-    const texture = await loader.loadAsync('/textures/' + name + '.jpg')
+    const texture = await loader.loadAsync(name + '.jpg')
     texture.wrapS = texture.wrapT = T.RepeatWrapping
     texture.colorSpace = T.SRGBColorSpace
     texture.anisotropy = 4

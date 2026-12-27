@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-const loader = new GLTFLoader().setPath('/models/')
+const loader = new GLTFLoader().setPath(import.meta.env.BASE_URL + 'models/')
 
 export async function loadModel(name) {
   const { scene, animations } = await loader.loadAsync(name + '.glb')

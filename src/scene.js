@@ -148,7 +148,7 @@ export async function createScene(canvas) {
   const paint = paintedMetal(), soft = radialMap()
   const [terrain, truck, cast, sky] = await Promise.all([
     road(scene,paint,soft), makeTruck(scene,soft), people(scene),
-    new T.TextureLoader().loadAsync('/textures/daylight.jpg')
+    new T.TextureLoader().loadAsync(import.meta.env.BASE_URL + 'textures/daylight.jpg')
   ])
   sky.colorSpace = T.SRGBColorSpace
   sky.mapping = T.EquirectangularReflectionMapping
