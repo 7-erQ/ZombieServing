@@ -131,6 +131,7 @@ function crowd(scene, model) {
   const transform = new T.Object3D()
   const pelvis = skeleton.getBoneByName('Hips')
   function draw(unit, time, body) {
+    if (mesh.count >= mesh.instanceMatrix.count) return
     const {id,kind,hurt} = unit
     const age = body?.age ?? 0
     const heavy = kind === 'heavy'

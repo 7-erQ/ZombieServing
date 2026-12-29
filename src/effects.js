@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { RADIUS } from './game.js'
+import { RADIUS, roadZ } from './game.js'
 import { canvasMap, seeded } from './geometry.js'
 
 const flat = new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2)
@@ -116,8 +116,8 @@ export function effects(scene, soft, fireSites, turretMuzzle) {
       embers.draw((x+time*0.75+17)%34-17,y+0.26*Math.sin(time+x),truck.z+z,k,k,1,face,0xffde94,0.59)
     }
     for (const fire of fireSites) {
-      if (Math.abs(fire.z-truck.z)>24) continue
-      const {x,y,z} = fire
+      const {x,y} = fire, z = roadZ(fire.z,truck.z)
+      if (Math.min(Math.abs(z-truck.z),Math.abs(z-hero.z))>24) continue
       const local = time + x
       shadows.draw(x,0.028,z,6,5,1,flat,0x261810)
       embers.draw(x,y+0.4,z,3.3,3.78,1,face,0xff5105,0.75)

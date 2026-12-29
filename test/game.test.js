@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGame, STEP, DISTANCE, GATE_Z, RADIUS, REACH, REPAIR, WAVES, wrecks, ATTACK_COOLDOWN, turret } from '../src/game.js'
+import { createGame, STEP, SEGMENT, waveDistance, RADIUS, REACH, REPAIR, WAVES, wrecks, ATTACK_COOLDOWN, turret } from '../src/game.js'
 
 function seededGame(seed = 1) {
   return createGame(() => {
@@ -226,7 +226,7 @@ for (const target of ['hero', 'truck']) {
     Object.assign(game.enemies[0], { x: target === 'hero' ? 2.8 : -1.35, z: 0.85, hp: 100 })
     game.step(STEP, idle)
     assert.equal(game[target].hp, 0)
-    assert.equal(game.phase, 'lost')
+    assert.equal(game.phase, 'ended')
     const fresh = seededGame()
     assert.equal(fresh[target].hp, fresh[target].maxHp)
     assert.equal(fresh.truck.z, 0)
@@ -234,7 +234,7 @@ for (const target of ['hero', 'truck']) {
   })
 }
 
-test('one continuous run can survive all waves and reach the shelter', () => {
+test('a continuous escort crosses the old finish and encounters the next wave', () => {
   const game = seededGame()
   const priorities = ['multi', 'rapid', 'power', 'pulse', 'arc', 'supply', 'armor']
   while (game.phase === 'playing' && game.time < 150) {
@@ -243,9 +243,10 @@ test('one continuous run can survive all waves and reach the shelter', () => {
       game.choose(game.choices.indexOf(priorities.find(key => game.choices.includes(key))))
     }
   }
-  assert.equal(game.phase, 'won')
-  assert.equal(game.distance, DISTANCE)
-  assert.equal(game.wave, WAVES.length)
+  assert.equal(game.phase, 'playing')
+  assert.ok(game.distance > SEGMENT+WAVES[0])
+  assert.equal(game.wave, WAVES.length+1)
+  assert.equal(waveDistance(game.wave),SEGMENT+WAVES[1])
   assert.ok(game.kills > 100 && game.level > 5)
 })
 
@@ -278,14 +279,41 @@ test('supply increases both maxima and heals each unit up to its new limit', () 
   assert.deepEqual([game.truck.hp,game.truck.maxHp],[185,185])
 })
 
-test('the shelter wall blocks the shoulder and new enemies cannot spawn beyond the gate', () => {
-  const game = createGame(() => 0.6)
-  game.enemies.length = 0
-  game.wave = WAVES.length
-  game.truck.z = GATE_Z+3
-  game.hero.x = 6
-  game.hero.z = GATE_Z+1
-  for (let i=0; i<30; i++) game.step(STEP,{x:0,z:-1})
-  assert.ok(game.hero.z > GATE_Z)
-  assert.equal(game.enemies.length,0)
+test('a recycled depot can be used again without losing or duplicating deliveries', () => {
+  const game = seededGame()
+  const count = game.sites.length
+  const {x,z} = game.sites[0]
+  for (let i=0;i<3;i++) {
+    game.truck.z = -i*SEGMENT
+    game.wave = i*WAVES.length
+    game.enemies.length = 0
+    game.hero.x = x
+    game.hero.z = z+game.truck.z
+    for (let j=0;j<52;j++) game.step(STEP,idle)
+    assert.equal(game.sites[0].progress,1)
+    assert.equal(game.sites[0].z,z-i*SEGMENT)
+    assert.equal(game.repairs,i)
+    game.hero.x = 3
+    for (let j=0;j<3;j++) game.step(STEP,idle)
+    assert.equal(game.repairs,i+1)
+    assert.equal(game.sites.length,count)
+  }
+})
+
+test('distant road segments repeat collisions, arrivals and bounded wave populations', () => {
+  const game = seededGame()
+  const { hero,truck } = game
+  truck.z = -100*SEGMENT-WAVES[0]
+  game.wave = 100*WAVES.length
+  hero.z = truck.z
+  game.step(STEP,idle)
+  assert.equal(game.wave,301)
+  assert.ok(game.enemies.some(e=>e.z<truck.z-10))
+  assert.ok(game.enemies.length<=140)
+  const wreck = wrecks[1]
+  hero.x = wreck.x
+  hero.z = wreck.z-100*SEGMENT
+  truck.z = -100*SEGMENT
+  game.step(STEP,idle)
+  assert.ok(Math.hypot(hero.x-wreck.x,hero.z-(wreck.z-100*SEGMENT))>1)
 })

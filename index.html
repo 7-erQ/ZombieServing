@@ -17,7 +17,7 @@
     <div class="start-copy">
       <div class="brand"><img src="/road.svg" alt="">ASHEN ROAD<span></span></div>
       <h1>灰烬公路</h1>
-      <p>穿越尸潮，护送补给车抵达 <b>07</b> 号避难所。</p>
+      <p><b>无尽护送</b>　穿越尸潮，救援生还者，赚取改造金币。</p>
       <div class="actions">
         <button id="start" class="primary"><i data-icon="play"></i>开始护送<i data-icon="chevrons"></i></button>
         <button id="modify" class="quiet"><i data-icon="wrench"></i>改造工坊</button>
@@ -48,10 +48,14 @@
         <h3 id="gearTitle"><i data-icon="wrench"></i>车载装备<small>单选</small></h3>
         <div id="gear" role="radiogroup" aria-labelledby="gearTitle"></div>
         <output id="gearEffect"></output>
+        <div id="trade">
+          <span id="nextEffect"></span>
+          <button id="buy" type="button" hidden><span id="buyAction"></span><i data-icon="coin"></i><span id="price"></span></button>
+        </div>
       </div>
       <div class="actions">
         <button id="restore" type="button" class="quiet"><i data-icon="restore"></i>恢复原厂</button>
-        <button class="primary"><i data-icon="play"></i>开始护送<i data-icon="chevrons"></i></button>
+        <button id="deploy" class="primary"><i data-icon="play"></i><span>开始护送</span><i data-icon="chevrons"></i></button>
       </div>
     </form>
   </section>
@@ -64,7 +68,7 @@
       <div class="stat"><i data-icon="truck"></i><div><div class="row"><span id="guard">补给车</span><span id="vp"></span></div><div class="track"><div id="hull"></div></div></div></div>
     </section>
     <section id="route">
-      <div class="row"><span><i data-icon="flag"></i>07 号避难所</span><span id="remaining"></span></div>
+      <div class="row"><span><i data-icon="flag"></i><span id="mileage"></span></span><span id="wave"></span></div>
       <div id="distance" class="track"><div id="progress"></div></div>
     </section>
     <div id="dead"><i data-icon="skull"></i><span id="kills"></span></div>
@@ -75,6 +79,7 @@
     <button id="dash" aria-label="冲刺"><i data-icon="dash"></i><span>空格</span></button>
   </div>
   <aside id="tools" hidden>
+    <div id="wallet" title="改造金币"><i data-icon="coin"></i><span id="balance"></span><small id="temporary" hidden>仅本页</small></div>
     <button id="sound" aria-label="关闭音效"></button>
     <button id="fullscreen" aria-label="全屏"><i data-icon="expand"></i></button>
     <button id="pause" aria-label="暂停" hidden><i data-icon="pause"></i></button>

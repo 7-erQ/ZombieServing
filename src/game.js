@@ -1,5 +1,4 @@
-export const DISTANCE = 270
-export const GATE_Z = -DISTANCE + 2.65
+export const SEGMENT = 270
 export const RADIUS = 5
 export const REACH = 30
 export const SEARCH_RADIUS = 2.1
@@ -14,6 +13,14 @@ export const ATTACK_COOLDOWN = 1
 export const WAVES = [65, 140, 220]
 export const STEP = 1 / 60
 export const turret = { name:'自动机枪', icon:'turret', range:6, rate:4, damage:8 }
+export const turretDamage = level => turret.damage + 4*(level-1)
+export const pulseDamage = level => 20 + 20*level
+export const pulsePeriod = level => 6 - level
+export const armorFactor = level => 0.75**level
+
+// Project a landmark onto the nearest copy of the road without teleporting actors.
+export const roadZ = (z,anchor) => z + Math.round((anchor-z)/SEGMENT)*SEGMENT
+export const waveDistance = index => Math.floor(index/WAVES.length)*SEGMENT + WAVES[index%WAVES.length]
 
 // Hand-placed wrecks share the same position and heading for rendering and collision.
 export const wrecks = [
@@ -61,9 +68,22 @@ function follow(person,game,dt) {
   return person.boarding && outsideBox(person,truck,0.36)<0.45
 }
 
+function newSite({x,z,rescue},anchor) {
+  z = roadZ(z,anchor)
+  return {
+    x,z,rescue,progress:0,delivered:false,
+    person:rescue ? { x,z:z-1.1, facing:Math.sign(x)*Math.PI/2, path:[], boarding:false } : null
+  }
+}
+
 function explore(game, dt, emit) {
   const { hero, truck, moving } = game
-  for (const site of game.sites) {
+  for (let i=0; i<game.sites.length; i++) {
+    let site = game.sites[i]
+    if (site.z-truck.z > SEGMENT/2) {
+      site = newSite(sites[i],truck.z)
+      game.sites[i] = site
+    }
     if (site.delivered) continue
     if (site.progress < 1) {
       site.progress = dist(hero,site) <= SEARCH_RADIUS ? Math.min(1,site.progress+dt/0.8) : 0
@@ -74,16 +94,18 @@ function explore(game, dt, emit) {
     if (!atTruck) continue
     const repair = site.rescue ? 0 : Math.min(truck.maxHp-truck.hp,REPAIR)
     truck.hp += repair
+    if (site.rescue) game.rescued++
+    else game.repairs++
     site.delivered = true
     emit('deliver',site,repair)
   }
 }
 
 // Camps and wrecks share a 2 × 4.26 m footprint. Separation also determines melee reach.
-function outsideBox(actor, box, radius) {
+function outsideBox(actor, box, radius, centerZ = box.z) {
   const { cos = 1, sin = 0 } = box
-  const x = (actor.x-box.x)*cos - (actor.z-box.z)*sin
-  const z = (actor.z-box.z)*cos + (actor.x-box.x)*sin
+  const x = (actor.x-box.x)*cos - (actor.z-centerZ)*sin
+  const z = (actor.z-centerZ)*cos + (actor.x-box.x)*sin
   const dx = x - clamp(x, -1, 1)
   const dz = z - clamp(z, -2.13, 2.13)
   const length = Math.hypot(dx, dz)
@@ -98,46 +120,40 @@ function outsideBox(actor, box, radius) {
 
 function avoidScenery(actor,radius) {
   for (const box of obstacles) {
-    if (Math.abs(box.z-actor.z)<3 && Math.abs(box.x-actor.x)<3) outsideBox(actor,box,radius)
-  }
-  const overlapX = Math.abs(actor.x) - (4.3-radius)
-  const overlapZ = GATE_Z+0.42+radius - actor.z
-  if (overlapX > 0 && overlapZ > 0) {
-    if (overlapX < overlapZ) actor.x -= Math.sign(actor.x)*overlapX
-    else actor.z += overlapZ
+    if (Math.abs(box.x-actor.x)>=3) continue
+    const z = roadZ(box.z,actor.z)
+    if (Math.abs(z-actor.z)<3) outsideBox(actor,box,radius,z)
   }
 }
 
-export function createGame(random = Math.random, emit = () => {}, equipment = 'stock') {
+export function createGame(random = Math.random, emit = () => {}, equipment = 'stock', tier = 1) {
   const hero = {
     x: 2.4, z: 0.85, hp: 100, maxHp: 100, facing: 0, lastShot: -1,
     dash: 0, cooldown: 0, dx: 0, dz: -1, hurt: 0
   }
   const truck = { x: 0, z: 0, hp: 160, maxHp: 160, hurt: 0 }
   const ranks = Object.fromEntries(Object.keys(upgrades).map(key => [key, 0]))
-  if (equipment === 'turret') truck.turret = { facing:0, lastShot:-1 }
-  if (equipment === 'pulse' || equipment === 'armor') ranks[equipment] = 1
+  if (equipment === 'turret' && tier) truck.turret = { facing:0, lastShot:-1, level:tier }
+  if (equipment === 'pulse' || equipment === 'armor') ranks[equipment] = tier
   const enemies = []
   const game = {
     hero, truck, enemies, ranks, phase: 'playing', time: 0, moving: true,
-    sites: sites.map(s => ({
-      ...s, progress:0, delivered:false,
-      person:s.rescue ? { x:s.x, z:s.z-1.1, facing:Math.sign(s.x)*Math.PI/2, path:[], boarding:false } : null
-    })),
+    sites: sites.map(s => newSite(s,0)), repairs:0, rescued:0,
     kills: 0, level: 1, xp: 0, required: 7, choices: [], wave: 0, warning: 0,
-    get distance() { return -truck.z },
-    step, choose
+    // Each step covers 4 cm. Remove accumulated floating point error at whole metres.
+    get distance() { return Math.round(-truck.z*100)/100 },
+    step, choose, end
   }
   let spawnIn = 0, fireIn = 0, pulseIn = 0, volleys = 0, serial = 0
 
   function spawn(x, z, kind) {
-    if (z <= GATE_Z) return
     const heavy = kind === 'heavy', runner = kind === 'runner'
-    const progress = game.distance / DISTANCE
+    const progress = game.distance / SEGMENT
+    const baseHp = heavy ? 95 + progress*80 : runner ? 19 + progress*12 : 21 + progress*13
     enemies.push({
       id: ++serial, kind, x, z, stepOffset: random(), facing: Math.PI,
-      speed: (runner ? 3.7 : heavy ? 1.6 : 1.36) + random() * 0.48 + progress * 0.5,
-      hp: heavy ? 95 + progress * 80 : runner ? 19 + progress * 12 : 21 + progress * 13,
+      speed: (runner ? 3.7 : heavy ? 1.6 : 1.36) + random() * 0.48 + Math.min(2,progress*0.5),
+      hp: baseHp * (1 + Math.max(0,progress-1)**2),
       attack: 0, hurt: 0, radius: heavy ? 0.5 : 0.3
     })
   }
@@ -147,11 +163,12 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
   }
 
   function spawnGroup(dt) {
-    const progress = game.distance / DISTANCE
-    if (game.distance >= WAVES[game.wave]) {
+    const progress = game.distance / SEGMENT
+    if (game.distance >= waveDistance(game.wave)) {
       game.wave++
       game.warning = 3
-      for (let i = 0; i < 12 + game.wave * 6; i++) {
+      const count = Math.min(12 + game.wave * 6, 36, 140-enemies.length)
+      for (let i = 0; i < count; i++) {
         spawn(random() * 15 - 7.5, truck.z - 12 - random() * 5, i % 6 === 0 ? 'heavy' : 'walker')
       }
     }
@@ -187,10 +204,10 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
     }
     const stride = (hero.dash ? 17 : length > 0 ? 5.7 : 0) * dt
     hero.x = clamp(hero.x + hero.dx * stride, -REACH, REACH)
-    hero.z = clamp(hero.z + hero.dz * stride, Math.max(truck.z-REACH,-DISTANCE-3), truck.z+REACH)
+    hero.z = clamp(hero.z + hero.dz * stride, truck.z-REACH, truck.z+REACH)
     avoidScenery(hero,0.34)
     game.moving = dist(hero, truck) <= RADIUS
-    if (game.moving) truck.z = Math.max(-DISTANCE, truck.z - 2.4 * dt)
+    if (game.moving) truck.z -= 2.4 * dt
     outsideBox(hero, truck, 0.34)
   }
 
@@ -205,12 +222,12 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
 
   function shoot(dt) {
     if (ranks.pulse && (pulseIn -= dt) <= 0) {
-      pulseIn = 6 - ranks.pulse
+      pulseIn = pulsePeriod(ranks.pulse)
       emit('pulse', truck)
       for (const enemy of enemies) {
         const d = dist(truck, enemy)
         if (d > RADIUS + 0.5) continue
-        wound(enemy, 20 + 20 * ranks.pulse)
+        wound(enemy, pulseDamage(ranks.pulse))
         enemy.x += (enemy.x - truck.x) * 2 / d
         enemy.z += (enemy.z - truck.z) * 2 / d
       }
@@ -263,7 +280,7 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
     gun.facing = Math.atan2(truck.x - target.x, truck.z - target.z)
     gun.lastShot = game.time
     emit('shot', truck, target)
-    wound(target, turret.damage)
+    wound(target, turretDamage(gun.level))
   }
 
   function advanceEnemies(dt) {
@@ -298,7 +315,7 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
       if (e.attack > 0) continue
       const victim = heroGap < 0 ? hero : truckGap < 0 ? truck : null
       if (!victim || victim.hurt > 0) continue
-      victim.hp = Math.max(0, victim.hp - (e.kind === 'heavy' ? 18 : 8) * 0.75 ** ranks.armor)
+      victim.hp = Math.max(0, victim.hp - (e.kind === 'heavy' ? 18 : 8) * armorFactor(ranks.armor))
       victim.hurt = 0.36
       e.attack = ATTACK_COOLDOWN
       emit('hurt', victim)
@@ -333,6 +350,12 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
     game.phase = 'playing'
   }
 
+  function end() {
+    if (game.phase !== 'paused' && (game.phase !== 'playing' || (hero.hp && truck.hp))) return
+    game.phase = 'ended'
+    emit('end',game)
+  }
+
   function step(dt, input) {
     if (game.phase !== 'playing') return
     game.time += dt
@@ -343,8 +366,7 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
     shoot(dt)
     if (truck.turret) fireTurret()
     advanceEnemies(dt)
-    if (!hero.hp || !truck.hp) game.phase = 'lost'
-    else if (game.distance >= DISTANCE) game.phase = 'won'
+    if (!hero.hp || !truck.hp) end()
     else if (game.xp >= game.required) offer()
   }
   return game

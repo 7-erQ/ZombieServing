@@ -1,23 +1,20 @@
 import { createScene } from './scene.js'
-import { createGame, STEP, DISTANCE, DASH_COOLDOWN, WAVES, REACH, REPAIR, upgrades, turret } from './game.js'
+import { createGame, STEP, DASH_COOLDOWN, waveDistance, REACH, REPAIR, upgrades, turret } from './game.js'
 import { setupWorkshop } from './workshop.js'
+import { createAccount, earnings, rewards } from './progress.js'
 import { icon } from './icons.js'
 import { soundEffects } from './sound.js'
 
 const $ = id => document.getElementById(id)
 const sound = soundEffects()
+const account = createAccount()
 const keys = new Set()
 const input = { x:0, z:0, dash:false }
-let game, scene, preview, pointer, motorOn = false
+let game, scene, workshop, pointer, motorOn = false
 let clock = 0, last = 0, accumulator = 0, deathAge = 0
 let receipt
 
 for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = icon(node.dataset.icon)
-for (const d of WAVES) {
-  const marker = document.createElement('span')
-  marker.style.left = d/DISTANCE*100+'%'
-  $('distance').append(marker)
-}
 function tool(id, name, label) {
   const el = $(id)
   el.innerHTML = icon(name)
@@ -74,7 +71,7 @@ function exploration() {
     tag.style.setProperty('--y',(50-point.y*50)+'%')
     updateText('siteLabel',progress ? action+' '+Math.floor(progress*100)+'%' : name+' · '+Math.ceil(nearest)+' m')
   }
-  if (game.warning>0) return '前方尸潮来袭'
+  if (game.warning>0) return '第 '+game.wave+' 波尸潮来袭'
   if (returning?.person?.boarding) return '生还者正在上车'
   if (returning) return (returning.rescue ? '生还者跟随中' : '已取得维修箱')+' · 返回护送圈'
   if (receipt && game.time<receipt.until) return receipt.text
@@ -99,8 +96,11 @@ function hud() {
   updateText('level','LV. '+String(level).padStart(2,'0'))
   updateText('xp',xp+' / '+required)
   $('xpFill').style.width = Math.min(1,xp/required)*100+'%'
-  updateText('remaining',Math.ceil(DISTANCE-distance)+' m')
-  $('progress').style.width = distance/DISTANCE*100+'%'
+  const lastWave = game.wave ? waveDistance(game.wave-1) : 0
+  const nextWave = waveDistance(game.wave)
+  updateText('mileage',Math.floor(distance)+' m')
+  updateText('wave','第 '+(game.wave+1)+' 波 · '+Math.ceil(nextWave-distance)+' m')
+  $('progress').style.width = (distance-lastWave)/(nextWave-lastWave)*100+'%'
   updateText('kills',kills)
   const notice = exploration()
   $('notice').hidden = !notice
@@ -116,7 +116,7 @@ function hud() {
 }
 
 function inventory() {
-  const gun = game.truck.turret ? `<span title="${turret.name}">${icon(turret.icon)}</span>` : ''
+  const gun = game.truck.turret ? `<span title="${turret.name}">${icon(turret.icon)}<b>${game.truck.turret.level}</b></span>` : ''
   $('inventory').innerHTML = gun + Object.entries(game.ranks).filter(([,rank])=>rank)
     .map(([key,rank])=>`<span title="${upgrades[key].name}">${icon(upgrades[key].icon)}<b>${rank}</b></span>`).join('')
 }
@@ -147,12 +147,13 @@ function closeDialog() {
 function help() {
   dialog('FIELD MANUAL','操作指南',`
     <div class="guide">
-      <p>${icon('wrench')}<span>出发前可在<b>改造工坊</b>免费换涂装、选装一件装备。重新开始时保留配置，刷新页面后恢复原厂。</span></p>
+      <p>${icon('wrench')}<span><b>改造工坊</b>免费换涂装。金币解锁和升级装备，每次选装一件。永久等级决定出发强度，局内强化仅当局有效。</span></p>
       <p>${icon('truck')}<span>金色圈内自动护送。离圈后车会驻守，远离时分屏，靠近时合屏。留意车况，及时返回。</span></p>
       <p>${icon('person')}<span>在路边标记圈内停留，带回维修箱可修复最多 ${REPAIR} 点车况。接应生还者后，带他们回车上。</span></p>
       <p>${icon('dash')}<span><b>WASD / 方向键</b> 或按住拖动来移动。按<b>空格</b>或点冲刺按钮，短时间避开伤害。</span></p>
       <p>${icon('ammo')}<span>步枪自动攻击最近的丧尸。击杀获得经验，升级时点选强化或按 <b>1 / 2 / 3</b>。</span></p>
-      <p>${icon('flag')}<span>护送车辆抵达 07 号避难所。人或车生命归零则失败。按 <b>Esc</b> 暂停。</span></p>
+      <p>${icon('flag')}<span>无尽公路没有终点。上方显示总里程与下波尸潮距离。人或车生命归零时结束，按 <b>Esc</b> 暂停。</span></p>
+      <p>${icon('coin')}<span>每 ${rewards.metresPerCoin} 米、每击杀 ${rewards.killsPerCoin} 只各得 1 金币。维修箱送回 +${rewards.repair}，救援上车 +${rewards.rescue}。人车任一倒下自动结算，也可暂停后选<b>结束并领取</b>。金币和改造保存在本浏览器。</span></p>
     </div>`,[['开始护送',start],['返回',closeDialog]])
 }
 function showChoices() {
@@ -174,16 +175,16 @@ function choose(i) {
 }
 
 function results() {
-  const won = game.phase === 'won'
-  const delivered = game.sites.filter(s=>s.delivered)
-  const rescued = delivered.filter(s=>s.rescue).length
-  const reason = won ? '补给车已安全驶入 07 号避难所。' :
-    game.hero.hp <= 0 ? '幸存者倒下了，护送任务中断。' : '补给车已被摧毁，护送任务中断。'
-  dialog(won ? 'MISSION COMPLETE' : 'MISSION FAILED',won ? '护送成功' : '护送失败',
-    `<p>${reason}</p><div class="results"><span>护送距离<b>${Math.floor(game.distance)} m</b></span>
-    <span>击杀丧尸<b>${game.kills}</b></span><span>等级<b>LV. ${game.level}</b></span></div>
-    <p>送回维修箱 ${delivered.length-rescued} 个　·　生还者上车 ${rescued} 人</p>`,
-    [['再次护送',start],['返回主菜单',menu]])
+  const reason = game.hero.hp<=0 ? '幸存者倒下' : game.truck.hp<=0 ? '补给车被摧毁' : '主动结束护送'
+  const {rows,total} = earnings(game)
+  dialog('ENDLESS ESCORT   /   LV. '+game.level,'护送结算',
+    `<div class="results">
+      <div class="payout"><span>${reason}<small>遭遇 ${game.wave} 波尸潮</small></span>
+        <b>${icon('coin')} +${total}</b></div>
+      ${rows.map(([label,value,earned])=>`<div><span>${label}</span><strong>${value}</strong><b>+${earned}</b></div>`).join('')}
+      <footer>${account.persistent ? '金币余额' : '存档不可用，仅本页有效'}<b>${icon('coin')} ${account.coins}</b></footer>
+    </div>`,
+    [['再次护送',start],['改造工坊',()=>{menu();workshop.open()}],['返回主菜单',menu]])
 }
 
 function pause() {
@@ -192,7 +193,10 @@ function pause() {
   game.phase = 'paused'
   sound.motor(false)
   motorOn = false
-  dialog('PAUSED','暂停护送','<p>按 Esc 继续护送</p>',[['继续护送',resume],['重新开始',start],['返回主菜单',menu]])
+  dialog('PAUSED','暂停护送',
+    `<p class="estimate">本局可领取 <b>${icon('coin')} ${earnings(game).total}</b></p>
+    <p>直接重开或刷新将放弃本局金币</p>`,
+    [['继续护送',resume],['结束并领取',()=>{game.end();results()}],['直接重开',start]])
 }
 function resume() {
   closeDialog()
@@ -205,11 +209,14 @@ function menu() {
   clearInput()
   game = null
   scene.reset()
+  workshop.apply()
   $('menu').hidden = false
   $('workshop').hidden = true
   $('hud').hidden = $('pause').hidden = true
 }
 function start() {
+  const key = $('loadout').elements.equipment.value
+  if (key!=='stock' && !account.level(key)) return
   closeDialog()
   clearInput()
   sound.unlock()
@@ -217,6 +224,7 @@ function start() {
   scene.reset()
   receipt = null
   game = createGame(Math.random,(type,a,b)=>{
+    if (type === 'end') return account.credit(earnings(a).total)
     if (type === 'pickup') return sound.play('select')
     if (type === 'deliver') {
       const text = a.rescue ? '生还者已上车' : b ? '维修完成 · 车况 +'+Math.round(b) : '维修箱已送回 · 车况完好'
@@ -226,7 +234,7 @@ function start() {
     }
     scene.event(type,a,b)
     sound.play(type)
-  },$('loadout').elements.equipment.value)
+  },key,account.level(key))
   inventory()
   $('menu').hidden = $('workshop').hidden = true
   $('hud').hidden = $('pause').hidden = false
@@ -260,7 +268,7 @@ window.addEventListener('keydown',e=>{
   }
   if (e.code === 'Enter' && e.target.tagName !== 'BUTTON') {
     e.preventDefault()
-    if (!game || ['won','lost'].includes(game.phase)) start()
+    if (!game || game.phase === 'ended' && !$('modal').hidden) start()
     else if (game.phase === 'paused') resume()
     return
   }
@@ -329,14 +337,18 @@ function frame(now) {
     if (deathAge === scene.fallDuration) results()
   }
   if ($('workshop').hidden) scene.render(game,clock,active || falling ? elapsed : 0,game?.hero.hp === 0 ? deathAge : 0)
-  else preview(clock)
+  else workshop.preview(clock)
   if (active) hud()
   requestAnimationFrame(frame)
 }
 
 try {
   scene = await createScene($('world'))
-  preview = setupWorkshop(scene,sound,start,menu)
+  workshop = setupWorkshop(scene,sound,start,menu,account)
+  window.addEventListener('storage',()=>{
+    account.refresh()
+    if (!game) workshop.apply()
+  })
   menu()
   frame(performance.now())
   $('loading').hidden = true

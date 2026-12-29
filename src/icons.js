@@ -1,4 +1,5 @@
 const paths = {
+  coin: '<circle cx="12" cy="12" r="10" fill="currentColor" fill-opacity=".16"/><path d="m12 6 4.5 6-4.5 6-4.5-6z" fill="currentColor" stroke="none"/>',
   play: '<path fill="currentColor" stroke="none" d="M5 3v18l15-9z"/>',
   chevrons: '<path d="m4 5 7 7-7 7m9-14 7 7-7 7"/>',
   wrench: '<path d="M21 4.6 17 9l-3-3 4.4-4.1a6 6 0 0 0-8 7.8L2.7 17.5a2.7 2.7 0 0 0 3.8 3.8l7.7-7.8A6 6 0 0 0 21 4.6Z"/>',

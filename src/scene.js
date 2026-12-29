@@ -144,16 +144,16 @@ function markers(scene,paint) {
   for (const s of [-1,1]) crate.box(0x41443c,s*0.31,0.25,0,0.065,0.51,0.6)
   crate.box(0x262720,0,0.54,0,0.29,0.085,0.1)
   const caseMesh = crate.build()
-  const stops = sites.map(({x,z,rescue}) => {
+  const stops = sites.map(({x,rescue}) => {
     const color = rescue ? 0x62ffca : 0xffc147
     const zone = ring(SEARCH_RADIUS,0.076,color,0.85)
     const fill = ring(SEARCH_RADIUS,SEARCH_RADIUS,color,0.12)
     const progress = ring(SEARCH_RADIUS,0.2,0xfff7d0,1)
-    zone.position.set(x,0.052,z)
-    fill.position.set(x,0.04,z)
-    progress.position.set(x,0.068,z)
+    zone.position.set(x,0.052,0)
+    fill.position.set(x,0.04,0)
+    progress.position.set(x,0.068,0)
     const item = rescue ? ring(0.5,0.076,color,0.96) : solid(caseMesh,paint)
-    item.position.set(x,0.04,z-0.75)
+    item.position.set(x,0.04,0)
     if (!rescue) scene.add(item)
     return { zone,fill,progress,item }
   })
@@ -168,6 +168,10 @@ function markers(scene,paint) {
     stops.forEach(({zone,fill,progress,item},i) => {
       const site = game.sites?.[i]
       const open = !!site && site.progress < 1
+      if (open) {
+        zone.position.z = fill.position.z = progress.position.z = site.z
+        item.position.z = site.z-0.75
+      }
       zone.visible = fill.visible = open
       fill.material.opacity = 0.13 + 0.05*Math.sin(time*4)
       progress.visible = open && site.progress > 0

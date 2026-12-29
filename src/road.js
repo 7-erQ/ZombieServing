@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { DISTANCE, GATE_Z, REACH, WAVES, wrecks, sites } from './game.js'
+import { SEGMENT, roadZ, REACH, WAVES, wrecks, sites } from './game.js'
 import { canvasMap, loadModel, model, seeded, solid } from './geometry.js'
 
 async function terrain(scene) {
@@ -15,6 +15,8 @@ async function terrain(scene) {
   }))
   const material = new T.MeshStandardMaterial({ map: asphalt, roughness: 0.96 })
   material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>',
+      '#include <uv_vertex>\n vMapUv.y += modelMatrix[3].z;')
     shader.uniforms.soil = { value: dirt }
     shader.uniforms.sand = { value: sand }
     shader.fragmentShader = 'uniform sampler2D soil, sand;\n' + shader.fragmentShader.replace(
@@ -46,14 +48,13 @@ async function terrain(scene) {
       diffuseColor.rgb *= ground * (0.74 + 1.61 * cracks);
       `)
   }
-  const g = new T.PlaneGeometry(168, DISTANCE+150).rotateX(-Math.PI/2)
-  g.translate(0,0,-DISTANCE/2)
+  const g = new T.PlaneGeometry(168,SEGMENT).rotateX(-Math.PI/2)
   const { uv, position } = g.attributes
   for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i), position.getZ(i))
   const ground = new T.Mesh(g, material)
   ground.receiveShadow = true
   scene.add(ground)
-  return { dirt, asphalt }
+  return { dirt, asphalt, ground }
 }
 
 function grass(seed, bush) {
@@ -139,44 +140,6 @@ function sign(text, width) {
     new T.MeshStandardMaterial({ map, roughness: 0.89, side: T.DoubleSide }))
 }
 
-function shelter(scene, material) {
-  const m = model()
-  for (const s of [-1,1]) {
-    m.box(0x484944,4.46*s,2.1,0,0.26,4.2,0.27)
-    m.box(0xffffff,4.46*s,1.4,0,0.27,1.54,0.28)
-    for (let i = 0; i < 3; i++) m.box(0xeb6722,4.46*s,1+i*0.46,0,0.28,0.25,0.29)
-    for (let i = 0; i < 5; i++) m.box(0x827d71,(5.69+i*2.3)*s,0.7,0,2.254,1.4,0.83)
-    m.box(0x65705a,8*s,1.38,-5,4.01,2.77,4.11)
-    m.box(0x303f37,8*s,2.84,-5,4.31,0.22,4.46)
-    m.box(0x273633,8*s,1.96,-2.92,3.42,0.85,0.12)
-    for (const x of [-0.91,0,0.91]) m.box(0x77745b,8*s+x,1.96,-2.83,0.08,0.86,0.092)
-    for (let j = 0;j<13;j++) m.box(0x475547,8*s+0.31*j-1.86,2.972,-5,0.039,0.061,4.26)
-    m.box(0x162521,4.46*s,3.67,0.24,0.51,0.53,0.22)
-    m.cyl(0x6effa6,4.46*s,3.67,0.38,0.164,0.067,0.164,Math.PI/2)
-    for (let j=0;j<7;j++) {
-      m.box(0x373732,s*(4.56+j*1.52),1.92,0,0.045,1.13,0.047)
-      if (j<6) for (let h=0;h<3;h++) m.box(0x383732,s*(5.32+j*1.52),1.68+h*0.33,0,1.52,0.025,0.025)
-    }
-  }
-  const gate = solid(m.build(), material)
-  const board = sign('SHELTER   07',6.5)
-  const beam = model()
-  beam.box(0x34352f,0,4.27,0,9.36,0.34,0.36)
-  const bar = solid(beam.build(), material.clone())
-  bar.material.transparent = board.material.transparent = true
-  bar.material.depthWrite = board.material.depthWrite = false
-  board.renderOrder = 1
-  board.position.set(0,4.33,0.21)
-  gate.add(bar,board)
-  gate.position.z = GATE_Z
-  scene.add(gate)
-  return z => {
-    const opacity = T.MathUtils.smoothstep(z-GATE_Z,0.1,3.3)
-    bar.material.opacity = board.material.opacity = opacity
-    bar.visible = board.visible = opacity > 0
-  }
-}
-
 function checkpoint() {
   const m = model()
   for (let i=0;i<3;i++) {
@@ -242,7 +205,7 @@ function outpost(rescue) {
 }
 
 export async function road(scene, paint, soft) {
-  const [pickup, van, wagon, { dirt, asphalt }] = await Promise.all([
+  const [pickup, van, wagon, { dirt, asphalt, ground }] = await Promise.all([
     loadModel('Pickup'), loadModel('Van'), loadModel('Wagon'), terrain(scene)
   ])
   const junk = [pickup, van, wagon, pickup].map(model => model.children[0])
@@ -266,7 +229,9 @@ export async function road(scene, paint, soft) {
     depthWrite:false,opacity:0.86 })
   const patch = new T.PlaneGeometry(1,1).rotateX(-Math.PI/2)
   const chunks = []
-  for (let start = -42; start <= DISTANCE + 40; start += 28) {
+  const length = SEGMENT/10
+  for (let i=0; i<10; i++) {
+    const start = (i-0.5)*length
     const chunk = new T.Group()
     const batches = new Map()
     function add(g,x,y,z,sx,sy,sz,yaw,material=paint) {
@@ -278,22 +243,22 @@ export async function road(scene, paint, soft) {
       batches.get(g).matrices.push(dummy.matrix.clone())
     }
     for (const d of WAVES) {
-      if (d<start || d>=start+28) continue
+      if (d<start || d>=start+length) continue
       for (const side of [-1,1]) add(barrier,side*8.13,0,-d-5,1,1,1,0)
     }
     for (const {shelter:{x,z},rescue} of sites) {
-      if (-z<start || -z>=start+28) continue
+      if (-z<start || -z>=start+length) continue
       add(rescue?tent:depot,x,0,z,1,1,1,0)
       add(patch,x,0.023,z,7.8,4.6,1,0,contact)
     }
     for (const side of [-1,1]) {
       const access = z => sites.some(s=>s.x*side>0 && Math.abs(s.z-z)<3)
       const rail = -start-(side<0?10:1)
-      if ((side < 0 || start%3 === 0) && !sites.some(s=>s.x*side>0 && Math.abs(s.z-(rail-side*7.6))<10)) {
+      if ((side < 0 || i%3 === 0) && !sites.some(s=>s.x*side>0 && Math.abs(s.z-(rail-side*7.6))<10)) {
         add(fence,side*8.9,0,rail,1,1,1,side<0?0:Math.PI)
       }
       for (let i = 0; i < 10; i++) {
-        const x = side*(10.5 + rng()*28), z = -start-rng()*28
+        const x = side*(10.5 + rng()*28), z = -start-rng()*length
         if (Math.abs(x)<24 && (access(z) || access(z+3))) continue
         const k = 0.48+rng()*0.91
         add(tree,x,0,z,k,k,k,rng()*6.28)
@@ -301,7 +266,7 @@ export async function road(scene, paint, soft) {
       }
       for (let i = 0; i < 425; i++) {
         const x = side*(4.9+rng()**1.65*32)-0.92
-        const z = -start-rng()*28, size = 0.32+rng()**2*1.38
+        const z = -start-rng()*length, size = 0.32+rng()**2*1.38
         if (Math.abs(x)>10 && Math.abs(x)<22 && access(z)) continue
         const isBush = i%7 === 0
         add(isBush ? shrub : weeds,x,0,z,size,size,size,rng()*6.28,dry)
@@ -310,18 +275,18 @@ export async function road(scene, paint, soft) {
       for (let i=0; i<175; i++) {
         const isSmall = i>14
         const x = side*((isSmall ? 2.68 : 6.73)+rng()*28)-0.92
-        const z = -start-rng()*28
+        const z = -start-rng()*length
         const k = (0.17+rng()**2)*(isSmall ? 0.119 : 0.52)
         const yaw = rng()*6.28
         if (isSmall || Math.abs(x)>22 || !access(z)) add(rock,x,0,z,k,k,k*1.5,yaw,surface)
       }
       for (let i=0;i<13;i++) {
         const size = 0.7+rng()*2.1
-        add(rock,side*(REACH+3+rng()*4),-0.35,-start-rng()*28,size,size*1.7,size*1.6,rng()*6,surface)
+        add(rock,side*(REACH+3+rng()*4),-0.35,-start-rng()*length,size,size*1.7,size*1.6,rng()*6,surface)
       }
     }
     for (const {x,z,yaw,variant} of wrecks) {
-      if (-z < start || -z >= start+28) continue
+      if (-z < start || -z >= start+length) continue
       const { geometry, material } = junk[variant]
       add(geometry,x,0,z,1,1,1,variant === 3 ? yaw + Math.PI : yaw,material)
       add(patch,x,0.018,z,4.5,1,7,yaw,contact)
@@ -337,22 +302,26 @@ export async function road(scene, paint, soft) {
       chunk.add(mesh)
     }
     scene.add(chunk)
-    chunks.push({chunk, center: -start-14})
+    chunks.push({chunk, center:-i*length})
   }
 
-  const board = sign('07   ➜',3.48)
+  const board = sign('ROUTE  07',3.48)
   board.position.set(6.21,2.62,-3.2)
   board.rotation.y = -2.27
   const posts = model()
   for (const s of [-1,1]) posts.box(0x524b3c,s, -1.31,-0.063,0.086,2.64,0.08)
   board.add(solid(posts.build(),paint))
   scene.add(board)
-  const updateGate = shelter(scene,paint)
   return {
     fireSites, asphalt,
     update(z,playerZ) {
-      updateGate(z)
-      for (const {chunk,center} of chunks) chunk.visible = Math.min(Math.abs(center-z),Math.abs(center-playerZ)) < 41
+      ground.position.z = z
+      board.position.z = roadZ(-3.2,z)
+      for (const {chunk,center} of chunks) {
+        const near = roadZ(center,z)
+        chunk.position.z = near-center
+        chunk.visible = Math.min(Math.abs(near-z),Math.abs(near-playerZ)) < 41
+      }
     }
   }
 }
