@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGame, STEP, SEGMENT, waveDistance, RADIUS, REACH, REPAIR, WAVES, wrecks, ATTACK_COOLDOWN, turret } from '../src/game.js'
+import { createGame, STEP, SEGMENT, waveDistance, RADIUS, REACH, repairAmount, WAVES, wrecks, ATTACK_COOLDOWN, turret } from '../src/game.js'
 
 function seededGame(seed = 1) {
   return createGame(() => {
@@ -12,7 +12,7 @@ const idle = { x: 0, z: 0 }
 
 test('the stock truck preserves the original opening and has no free upgrades', () => {
   const original = createGame(() => 0.5)
-  const stock = createGame(() => 0.5, undefined, 'stock')
+  const stock = createGame(() => 0.5, undefined, {})
   for (const game of [original,stock]) {
     assert.equal(game.truck.turret, undefined)
     assert.ok(Object.values(game.ranks).every(rank => !rank))
@@ -26,7 +26,7 @@ test('turret skips rifle kills, credits its own kill once and keeps an independe
   const shots = []
   const game = createGame(() => 0.5, (type, source, target) => {
     if (type === 'shot') shots.push([source, target.id])
-  }, 'turret')
+  }, {turret:1})
   const { hero, truck, enemies } = game
   enemies.length = 3
   Object.assign(enemies[0], { x:1.8, z:0, speed:0 })
@@ -48,7 +48,7 @@ test('turret skips rifle kills, credits its own kill once and keeps an independe
 })
 
 test('turret range is measured from the stopped truck even when the hero is out of reach', () => {
-  const game = createGame(() => 0.5, undefined, 'turret')
+  const game = createGame(() => 0.5, undefined, {turret:1})
   game.hero.x = 7
   game.enemies.length = 1
   const enemy = game.enemies[0]
@@ -63,7 +63,7 @@ test('turret range is measured from the stopped truck even when the hero is out 
 
 test('installed pulse and armor use the normal rank, effect, cap and restart path', () => {
   for (const equipment of ['pulse','armor']) {
-    const fresh = () => createGame(() => 0.99, undefined, equipment)
+    const fresh = () => createGame(() => 0.99, undefined, {[equipment]:1})
     const game = fresh()
     assert.equal(game.ranks[equipment], 1)
     assert.equal(game.truck.turret, undefined)
@@ -108,6 +108,56 @@ test('escort range, stopping, resuming and pause', () => {
   assert.equal(JSON.stringify(game), before)
 })
 
+test('a reinforced frame stacks with the selected primary and temporary supply only for that run', () => {
+  const loadout = {turret:2,frame:3}
+  const game = createGame(()=>0.5,undefined,loadout)
+  assert.equal(game.truck.hp,220)
+  assert.equal(game.truck.maxHp,220)
+  assert.ok(game.truck.turret)
+  assert.equal(game.truck.repair,65)
+  game.phase = 'upgrade'
+  game.choices = ['supply','power','multi']
+  game.choose(0)
+  assert.equal(game.truck.hp,245)
+  assert.equal(createGame(()=>0.5,undefined,loadout).truck.hp,220)
+  assert.equal(createGame().truck.hp,160)
+})
+
+test('repair kits boost deliveries only, respecting the current vehicle health limit', () => {
+  for (const [level,amount] of [65,85,105,125].entries()) {
+    for (const hp of [10,125]) {
+      const game = createGame(()=>0.5,undefined,{armor:1,kit:level})
+      game.sites[0].progress = 1
+      game.truck.hp = hp
+      game.step(STEP,idle)
+      assert.equal(game.truck.hp,Math.min(160,hp+amount))
+      assert.equal(game.repairs,1)
+      assert.equal(game.ranks.armor,1)
+    }
+  }
+})
+
+test('scanners enlarge both search zones and shorten the stay without granting a delivery', () => {
+  for (const [level,radius] of [2.1,2.4,2.7,3].entries()) {
+    for (const index of [0,1]) {
+      const game = createGame(()=>0.5,undefined,{pulse:1,scanner:level})
+      const site = game.sites[index]
+      assert.equal(game.searchRadius,radius)
+      game.hero.z = site.z
+      game.hero.x = site.x+radius+0.01
+      game.step(STEP,idle)
+      assert.equal(site.progress,0)
+      game.hero.x = site.x+radius-0.01
+      for (let i=0;i<47-9*level;i++) game.step(STEP,idle)
+      assert.ok(site.progress>0 && site.progress<1)
+      game.step(STEP,idle)
+      assert.equal(site.progress,1)
+      assert.equal(site.delivered,false)
+      assert.equal(game.repairs+game.rescued,0)
+    }
+  }
+})
+
 test('the truck stays under attack during a real round trip, parts repair it only on return', () => {
   const delivered = []
   const game = createGame(() => 0.5,(type,site) => {
@@ -126,7 +176,7 @@ test('the truck stays under attack during a real round trip, parts repair it onl
   game.enemies.length = 0
   for (let i=0; i<155; i++) game.step(STEP,{x:-1,z:0})
   assert.ok(game.moving && truck.z < parked)
-  assert.equal(truck.hp,Math.min(truck.maxHp,hp+REPAIR))
+  assert.equal(truck.hp,Math.min(truck.maxHp,hp+repairAmount()))
   assert.deepEqual(delivered,[parts])
   assert.equal(seededGame().sites[0].progress,0)
 })

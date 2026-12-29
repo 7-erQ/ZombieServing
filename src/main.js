@@ -1,6 +1,6 @@
 import { createScene } from './scene.js'
-import { createGame, STEP, DASH_COOLDOWN, waveDistance, REACH, REPAIR, upgrades, turret } from './game.js'
-import { setupWorkshop } from './workshop.js'
+import { createGame, STEP, DASH_COOLDOWN, waveDistance, REACH, repairAmount, upgrades } from './game.js'
+import { setupWorkshop, gear } from './workshop.js'
 import { createAccount, earnings, rewards } from './progress.js'
 import { icon } from './icons.js'
 import { soundEffects } from './sound.js'
@@ -116,9 +116,11 @@ function hud() {
 }
 
 function inventory() {
-  const gun = game.truck.turret ? `<span title="${turret.name}">${icon(turret.icon)}<b>${game.truck.turret.level}</b></span>` : ''
-  $('inventory').innerHTML = gun + Object.entries(game.ranks).filter(([,rank])=>rank)
-    .map(([key,rank])=>`<span title="${upgrades[key].name}">${icon(upgrades[key].icon)}<b>${rank}</b></span>`).join('')
+  $('inventory').innerHTML = Object.entries(game.ranks).filter(([,rank])=>rank)
+    .map(([key,rank])=>{
+      const item = upgrades[key] ?? gear[key]
+      return `<span title="${item.name}">${icon(item.icon)}<b>${rank}</b></span>`
+    }).join('')
 }
 
 function dialog(kicker,title,content,actions = []) {
@@ -147,9 +149,9 @@ function closeDialog() {
 function help() {
   dialog('FIELD MANUAL','操作指南',`
     <div class="guide">
-      <p>${icon('wrench')}<span><b>改造工坊</b>免费换涂装。金币解锁和升级装备，每次选装一件。永久等级决定出发强度，局内强化仅当局有效。</span></p>
+      <p>${icon('wrench')}<span><b>改造工坊</b>主装备与辅助装备各选一件，也可留空。金币解锁后可永久升级，换装和涂装免费。局内强化仅当局有效。</span></p>
       <p>${icon('truck')}<span>金色圈内自动护送。离圈后车会驻守，远离时分屏，靠近时合屏。留意车况，及时返回。</span></p>
-      <p>${icon('person')}<span>在路边标记圈内停留，带回维修箱可修复最多 ${REPAIR} 点车况。接应生还者后，带他们回车上。</span></p>
+      <p>${icon('person')}<span>在路边标记圈内停留，送回维修箱或带生还者上车。原厂每箱最多修复 ${repairAmount()} 点。强化车架增加车况上限，维修套件提高修复量，搜救设备扩大标记圈并加快搜救。</span></p>
       <p>${icon('dash')}<span><b>WASD / 方向键</b> 或按住拖动来移动。按<b>空格</b>或点冲刺按钮，短时间避开伤害。</span></p>
       <p>${icon('ammo')}<span>步枪自动攻击最近的丧尸。击杀获得经验，升级时点选强化或按 <b>1 / 2 / 3</b>。</span></p>
       <p>${icon('flag')}<span>无尽公路没有终点。上方显示总里程与下波尸潮距离。人或车生命归零时结束，按 <b>Esc</b> 暂停。</span></p>
@@ -215,8 +217,8 @@ function menu() {
   $('hud').hidden = $('pause').hidden = true
 }
 function start() {
-  const key = $('loadout').elements.equipment.value
-  if (key!=='stock' && !account.level(key)) return
+  const loadout = workshop.loadout()
+  if (!loadout) return
   closeDialog()
   clearInput()
   sound.unlock()
@@ -234,7 +236,7 @@ function start() {
     }
     scene.event(type,a,b)
     sound.play(type)
-  },key,account.level(key))
+  },loadout)
   inventory()
   $('menu').hidden = $('workshop').hidden = true
   $('hud').hidden = $('pause').hidden = false

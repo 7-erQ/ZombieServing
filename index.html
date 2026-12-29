@@ -44,15 +44,22 @@
         <h3 id="paintTitle"><i data-icon="paint"></i>车身涂装<output id="paintName"></output></h3>
         <div id="paints" role="radiogroup" aria-labelledby="paintTitle"></div>
       </div>
-      <div>
-        <h3 id="gearTitle"><i data-icon="wrench"></i>车载装备<small>单选</small></h3>
-        <div id="gear" role="radiogroup" aria-labelledby="gearTitle"></div>
-        <output id="gearEffect"></output>
-        <div id="trade">
-          <span id="nextEffect"></span>
-          <button id="buy" type="button" hidden><span id="buyAction"></span><i data-icon="coin"></i><span id="price"></span></button>
+      <section class="slot" id="equipmentSlot">
+        <h3 id="gearTitle"><i data-icon="turret"></i>主装备<small></small></h3>
+        <div class="parts" id="gear" role="radiogroup" aria-labelledby="gearTitle"></div>
+        <div class="trade">
+          <output></output>
+          <button id="buy" type="button" hidden></button>
         </div>
-      </div>
+      </section>
+      <section class="slot" id="supportSlot">
+        <h3 id="supportTitle"><i data-icon="wrench"></i>辅助装备<small></small></h3>
+        <div class="parts" id="auxGear" role="radiogroup" aria-labelledby="supportTitle"></div>
+        <div class="trade">
+          <output></output>
+          <button id="buySupport" type="button" hidden></button>
+        </div>
+      </section>
       <div class="actions">
         <button id="restore" type="button" class="quiet"><i data-icon="restore"></i>恢复原厂</button>
         <button id="deploy" class="primary"><i data-icon="play"></i><span>开始护送</span><i data-icon="chevrons"></i></button>

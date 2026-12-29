@@ -1,8 +1,10 @@
 export const SEGMENT = 270
 export const RADIUS = 5
 export const REACH = 30
-export const SEARCH_RADIUS = 2.1
-export const REPAIR = 65
+export const frameHealth = (level=0) => 160 + 20*level
+export const repairAmount = (level=0) => 65 + 20*level
+export const searchRadius = (level=0) => (21 + 3*level)/10
+export const searchTime = (level=0) => (80 - 15*level)/100
 export const sites = [
   [17,0.85], [-16,-15,true], [18,-42], [-19,-55,true],
   [-17,-97], [17,-115,true], [19,-167], [-17,-185,true],
@@ -86,13 +88,14 @@ function explore(game, dt, emit) {
     }
     if (site.delivered) continue
     if (site.progress < 1) {
-      site.progress = dist(hero,site) <= SEARCH_RADIUS ? Math.min(1,site.progress+dt/0.8) : 0
-      if (site.progress < 1) continue
+      site.progress = dist(hero,site) <= game.searchRadius ? site.progress+dt/game.searchTime : 0
+      if (site.progress < 1-1e-9) continue
+      site.progress = 1
       emit('pickup',site)
     }
     const atTruck = site.person ? follow(site.person,game,dt) : moving
     if (!atTruck) continue
-    const repair = site.rescue ? 0 : Math.min(truck.maxHp-truck.hp,REPAIR)
+    const repair = site.rescue ? 0 : Math.min(truck.maxHp-truck.hp,truck.repair)
     truck.hp += repair
     if (site.rescue) game.rescued++
     else game.repairs++
@@ -126,18 +129,20 @@ function avoidScenery(actor,radius) {
   }
 }
 
-export function createGame(random = Math.random, emit = () => {}, equipment = 'stock', tier = 1) {
+export function createGame(random = Math.random, emit = () => {}, loadout = {}) {
   const hero = {
     x: 2.4, z: 0.85, hp: 100, maxHp: 100, facing: 0, lastShot: -1,
     dash: 0, cooldown: 0, dx: 0, dz: -1, hurt: 0
   }
-  const truck = { x: 0, z: 0, hp: 160, maxHp: 160, hurt: 0 }
+  const hp = frameHealth(loadout.frame)
+  const truck = { x:0, z:0, hp, maxHp:hp, hurt:0, repair:repairAmount(loadout.kit) }
+  if (loadout.turret) truck.turret = { facing:0, lastShot:-1 }
   const ranks = Object.fromEntries(Object.keys(upgrades).map(key => [key, 0]))
-  if (equipment === 'turret' && tier) truck.turret = { facing:0, lastShot:-1, level:tier }
-  if (equipment === 'pulse' || equipment === 'armor') ranks[equipment] = tier
+  Object.assign(ranks,loadout)
   const enemies = []
   const game = {
     hero, truck, enemies, ranks, phase: 'playing', time: 0, moving: true,
+    searchRadius:searchRadius(loadout.scanner), searchTime:searchTime(loadout.scanner),
     sites: sites.map(s => newSite(s,0)), repairs:0, rescued:0,
     kills: 0, level: 1, xp: 0, required: 7, choices: [], wave: 0, warning: 0,
     // Each step covers 4 cm. Remove accumulated floating point error at whole metres.
@@ -280,7 +285,7 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
     gun.facing = Math.atan2(truck.x - target.x, truck.z - target.z)
     gun.lastShot = game.time
     emit('shot', truck, target)
-    wound(target, turretDamage(gun.level))
+    wound(target, turretDamage(ranks.turret))
   }
 
   function advanceEnemies(dt) {

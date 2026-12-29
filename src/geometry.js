@@ -4,7 +4,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 const loader = new GLTFLoader().setPath(import.meta.env.BASE_URL + 'models/')
 
 export async function loadModel(name) {
-  const { scene, animations } = await loader.loadAsync(name + '.glb')
+  // Pages can cache the previous workshop without the support meshes for ten minutes.
+  const file = name === 'Workshop' ? 'Workshop.glb?v=2' : name + '.glb'
+  const { scene, animations } = await loader.loadAsync(file)
   scene.animations = animations
   scene.traverse(part => {
     if (!part.isMesh) return

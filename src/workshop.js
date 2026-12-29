@@ -1,5 +1,8 @@
-import { turret, upgrades, turretDamage, pulseDamage, pulsePeriod, armorFactor } from './game.js'
-import { prices } from './progress.js'
+import {
+  turret, upgrades, turretDamage, pulseDamage, pulsePeriod, armorFactor,
+  frameHealth, repairAmount, searchRadius, searchTime
+} from './game.js'
+import { slots, pricesFor } from './progress.js'
 import { factoryPaint } from './truck.js'
 import { icon } from './icons.js'
 
@@ -7,11 +10,16 @@ const paints = {
   [factoryPaint]:'荒漠黄', '#b7311c':'铁锈红', '#607342':'橄榄绿',
   '#226884':'深海蓝', '#d8d6bc':'象牙白', '#31353b':'石墨黑'
 }
-const gear = {
-  stock: { name:'原厂配置', icon:'truck', effect:()=>'开局不携带额外装备' },
-  turret: { ...turret, effect:n=>`射程 ${turret.range} 米，每秒 ${turret.rate} 发，每发 ${turretDamage(n)} 点伤害` },
-  pulse: { ...upgrades.pulse, effect:n=>`每 ${pulsePeriod(n)} 秒震退周围丧尸，造成 ${pulseDamage(n)} 点伤害` },
-  armor: { ...upgrades.armor, effect:n=>`人和车辆受到的伤害降低 ${Math.round(100*(1-armorFactor(n)))}%` }
+const reduction = n => Math.round(100*(1-armorFactor(n)))
+export const gear = {
+  stock: { name:'原厂配置', icon:'truck', effect:()=>'选择主装备，预览战斗效果' },
+  none: { name:'不安装', icon:'empty', effect:()=>'可独立选装一件辅助装备' },
+  turret: { ...turret, effect:value=>`单发 ${value(turretDamage)} 点 · ${turret.range} 米 · 每秒 ${turret.rate} 发` },
+  pulse: { ...upgrades.pulse, effect:value=>`震退伤害 ${value(pulseDamage)} · 冷却 ${value(pulsePeriod)} 秒` },
+  armor: { ...upgrades.armor, effect:value=>`幸存者和车辆减伤 ${value(reduction)}%` },
+  frame: { name:'强化车架', icon:'frame', effect:value=>`初始车况与上限 ${value(frameHealth)} 点` },
+  kit: { name:'维修套件', icon:'kit', effect:value=>`每箱最多修复 ${value(repairAmount)} 点车况` },
+  scanner: { name:'搜救设备', icon:'scanner', effect:value=>`半径 ${value(searchRadius)} 米 · 搜救 ${value(searchTime)} 秒` }
 }
 
 export function setupWorkshop(scene, sound, start, menu, account) {
@@ -21,46 +29,68 @@ export function setupWorkshop(scene, sound, start, menu, account) {
     `<label title="${name}" style="--paint:${value}">
       <input type="radio" name="paint" value="${value}" aria-label="${name}" ${value===factoryPaint ? 'checked' : ''}>
     </label>`).join('')
-  $('gear').innerHTML = Object.entries(gear).map(([key,item]) =>
-    `<label><input type="radio" name="equipment" value="${key}" ${key==='stock' ? 'checked' : ''}>
-      ${icon(item.icon)}<strong>${item.name}<small></small></strong><span></span>
-    </label>`).join('')
+  const groups = Object.keys(slots)
+  for (const name of groups) {
+    const empty = name==='equipment' ? 'stock' : 'none'
+    $(name+'Slot').querySelector('.parts').innerHTML = [empty,...slots[name]].map(key =>
+      `<label><input type="radio" name="${name}" value="${key}" ${key===empty ? 'checked' : ''}>
+        ${icon(gear[key].icon)}<strong>${gear[key].name}</strong><small></small>
+      </label>`).join('')
+  }
+
+  function loadout() {
+    const selected = {}
+    for (const name of groups) {
+      const key = form.elements[name].value
+      if (!slots[name].includes(key)) continue
+      const level = account.level(key)
+      if (!level) return null
+      selected[key] = level
+    }
+    return selected
+  }
+
+  function updateSlot(name) {
+    const section = $(name+'Slot'), radios = form.elements[name]
+    for (const radio of radios) {
+      const item = radio.value, level = account.level(item)
+      radio.parentElement.querySelector('small').innerHTML = radio.defaultChecked ? '免费' :
+        level ? 'LV. '+level : icon('coin')+pricesFor(item)[0]
+    }
+    const key = radios.value, level = account.level(key)
+    const empty = !slots[name].includes(key)
+    const price = empty ? null : pricesFor(key)[level]
+    const hint = section.querySelector('h3 small'), buy = section.querySelector('button')
+    const value = stat => level && price ? stat(level)+' → '+stat(level+1) : stat(level || 1)
+    section.querySelector('output').value = gear[key].effect(value)
+    buy.hidden = !price
+    if (!price) {
+      hint.textContent = empty ? '单选' : '已满级'
+      return
+    }
+    buy.disabled = account.coins < price
+    hint.textContent = buy.disabled ? `还差 ${price-account.coins} 金币` : level ? '可升至 LV. '+(level+1) : '未解锁'
+    const action = level ? '升级' : '解锁'
+    buy.innerHTML = action+icon('coin')+price
+    buy.setAttribute('aria-label',action+gear[key].name+'，'+price+' 金币')
+    buy.onclick = e => {
+      if (e.detail>1) return
+      if (account.buy(key,level)) sound.play('upgrade')
+      apply()
+    }
+  }
 
   function apply() {
-    const { paint, equipment } = form.elements
-    const key = equipment.value, level = account.level(key)
-    const stock = key === 'stock', locked = !stock && !level
-    const price = stock ? null : prices[level]
-    scene.equip(paint.value,key)
+    const { paint,equipment,support } = form.elements
+    scene.equip(paint.value,equipment.value,support.value)
     $('paintName').value = paints[paint.value]
-    $('gearEffect').value = gear[key].effect(level || 1)
-    for (const radio of equipment) {
-      const label = radio.parentElement, item = radio.value
-      const rank = account.level(item)
-      label.querySelector('small').textContent = item==='stock' ? '免费' : rank ? 'LV. '+rank : '未解锁'
-      label.querySelector('span').textContent = gear[item].effect(rank || 1)
-    }
-    const buy = $('buy')
-    buy.hidden = !price
-    if (price) {
-      buy.disabled = account.coins < price
-      $('buyAction').textContent = locked ? '解锁' : '升级'
-      $('price').textContent = price
-      $('nextEffect').textContent = buy.disabled ? `还差 ${price-account.coins} 金币` :
-        locked ? '永久解锁，换装免费' : `升至 LV. ${level+1} · ${gear[key].effect(level+1)}`
-      buy.onclick = e => {
-        if (e.detail>1) return
-        if (account.buy(key,level)) sound.play('upgrade')
-        apply()
-      }
-    } else $('nextEffect').textContent = stock ? '选中装备可预览、解锁和升级' : '已升到最高等级'
-    $('deploy').disabled = locked
-    $('deploy').querySelector('span').textContent = locked ? '请先解锁' : '开始护送'
-    $('restore').disabled = paint.value === factoryPaint && stock
+    for (const name of groups) updateSlot(name)
+    $('deploy').disabled = !loadout()
+    $('deploy').querySelector('span').textContent = $('deploy').disabled ? '请先解锁' : '开始护送'
+    $('restore').disabled = paint.value === factoryPaint && equipment.value === 'stock' && support.value === 'none'
     $('balance').textContent = account.coins
     $('temporary').hidden = account.persistent
   }
-  apply()
   form.onchange = () => { apply(); sound.play('select') }
   form.onsubmit = e => { e.preventDefault(); if (!$('deploy').disabled) start() }
   $('restore').onclick = () => { form.reset(); apply(); sound.play('select') }
@@ -78,8 +108,10 @@ export function setupWorkshop(scene, sound, start, menu, account) {
   }
   $('modify').onclick = open
   $('back').onclick = () => {
-    if ($('deploy').disabled) form.elements.equipment.value = 'stock'
-    apply()
+    for (const name of groups) {
+      const radios = form.elements[name]
+      if (!account.level(radios.value)) radios[0].checked = true
+    }
     menu()
     $('modify').focus()
   }
@@ -94,5 +126,5 @@ export function setupWorkshop(scene, sound, start, menu, account) {
     if (drag?.id === e.pointerId) yaw = drag.yaw + (e.clientX-drag.x)*Math.PI*2/stage.clientWidth
   }
   stage.onlostpointercapture = () => { drag = null }
-  return { open, apply, preview:time => scene.preview(stage,yaw,time) }
+  return { open, apply, loadout, preview:time => scene.preview(stage,yaw,time) }
 }

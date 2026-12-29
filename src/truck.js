@@ -30,13 +30,16 @@ export function makeTruck(vehicle, soft, fittings) {
   const turret = fittings.getObjectByName('Turret')
   const tip = turret.getObjectByName('BarrelTip')
   const muzzle = new T.Vector3()
-  const modules = { turret, pulse:fittings.getObjectByName('Pulse'), armor:fittings.getObjectByName('Armor') }
+  const modules = {
+    turret, pulse:fittings.getObjectByName('Pulse'), armor:fittings.getObjectByName('Armor'),
+    frame:fittings.getObjectByName('Frame'), kit:fittings.getObjectByName('Kit'), scanner:fittings.getObjectByName('Scanner')
+  }
   for (const mesh of Object.values(modules)) body.add(mesh)
 
-  function equip(color, equipment) {
+  function equip(color, equipment, support) {
     tint.set(color)
     tint.setRGB(tint.r/sand.r, tint.g/sand.g, tint.b/sand.b)
-    for (const [key,mesh] of Object.entries(modules)) mesh.visible = key === equipment
+    for (const [key,mesh] of Object.entries(modules)) mesh.visible = key === equipment || key === support
   }
 
   const rng = seeded(7)

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { RADIUS, SEARCH_RADIUS, sites } from './game.js'
+import { RADIUS, sites } from './game.js'
 import { loadModel, model, solid, paintedMetal, radialMap } from './geometry.js'
 import { makeTruck } from './truck.js'
 import { garage } from './garage.js'
@@ -146,9 +146,9 @@ function markers(scene,paint) {
   const caseMesh = crate.build()
   const stops = sites.map(({x,rescue}) => {
     const color = rescue ? 0x62ffca : 0xffc147
-    const zone = ring(SEARCH_RADIUS,0.076,color,0.85)
-    const fill = ring(SEARCH_RADIUS,SEARCH_RADIUS,color,0.12)
-    const progress = ring(SEARCH_RADIUS,0.2,0xfff7d0,1)
+    const zone = ring(1,0.036,color,0.85)
+    const fill = ring(1,1,color,0.12)
+    const progress = ring(1,0.095,0xfff7d0,1)
     zone.position.set(x,0.052,0)
     fill.position.set(x,0.04,0)
     progress.position.set(x,0.068,0)
@@ -169,7 +169,10 @@ function markers(scene,paint) {
       const site = game.sites?.[i]
       const open = !!site && site.progress < 1
       if (open) {
-        zone.position.z = fill.position.z = progress.position.z = site.z
+        for (const ring of [zone,fill,progress]) {
+          ring.position.z = site.z
+          ring.scale.setScalar(game.searchRadius)
+        }
         item.position.z = site.z-0.75
       }
       zone.visible = fill.visible = open

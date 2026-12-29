@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createGame, STEP } from '../src/game.js'
-import { createAccount, earnings, prices } from '../src/progress.js'
+import { createAccount, earnings, pricesFor, slots } from '../src/progress.js'
 
 function storage() {
   const data = new Map()
@@ -13,7 +13,7 @@ function storage() {
 
 const idle = { x:0,z:0 }
 
-test('ten metres of escort pay two coins on the exact movement step', () => {
+test('ten metres of escort pay the first coin on the exact movement step', () => {
   const game = createGame(()=>0.5)
   for (let i=0;i<250;i++) {
     game.hero.z = game.truck.z
@@ -21,13 +21,13 @@ test('ten metres of escort pay two coins on the exact movement step', () => {
     game.step(STEP,idle)
   }
   assert.equal(game.distance,10)
-  assert.equal(earnings(game).total,2)
+  assert.equal(earnings(game).total,1)
 })
 
 test('only full distance and kill increments count, with delivered supplies and boarded passengers', () => {
-  const score = earnings({distance:29.9,kills:19,repairs:2,rescued:3})
-  assert.deepEqual(score.rows.map(row=>row[2]),[5,1,16,45])
-  assert.equal(score.total,67)
+  const score = earnings({distance:29.9,kills:79,repairs:2,rescued:3})
+  assert.deepEqual(score.rows.map(row=>row[2]),[2,1,16,45])
+  assert.equal(score.total,64)
   assert.equal(earnings(createGame()).total,0)
 })
 
@@ -53,13 +53,14 @@ test('both losses and voluntary settlement pay once, abandoning a run does not',
     }
     run.end()
     run.step(STEP,idle)
-    expected += 20
+    expected += 11
     assert.equal(createAccount(store).coins,expected)
   }
 })
 
 test('purchase requires funds and current tier, persists, and stops at max level', () => {
   const store = storage()
+  const prices = pricesFor('pulse')
   const bank = createAccount(store)
   const second = createAccount(store)
   assert.equal(bank.buy('pulse',0),false)
@@ -78,22 +79,22 @@ test('purchase requires funds and current tier, persists, and stops at max level
 })
 
 test('permanent levels affect the selected starting gear only', () => {
-  for (const key of ['turret','pulse','armor']) {
-    const locked = createGame(()=>0.5,undefined,key,0)
+  for (const key of slots.equipment) {
+    const locked = createGame(()=>0.5,undefined,{[key]:0})
     assert.equal(locked.truck.turret,undefined)
     assert.ok(Object.values(locked.ranks).every(n=>n===0))
   }
-  const gun = createGame(()=>0.5,undefined,'turret',3)
+  const gun = createGame(()=>0.5,undefined,{turret:3})
   gun.hero.x = 16
   gun.enemies.length = 1
   Object.assign(gun.enemies[0],{ x:3,z:0,hp:60 })
   gun.step(STEP,idle)
   assert.equal(gun.enemies[0].hp,44)
-  const pulse = createGame(()=>0.5,undefined,'pulse',2)
+  const pulse = createGame(()=>0.5,undefined,{pulse:2})
   assert.equal(pulse.ranks.pulse,2)
   assert.equal(pulse.ranks.armor,0)
   assert.equal(pulse.truck.turret,undefined)
-  assert.equal(createGame(()=>0.5,undefined,'armor',3).ranks.armor,3)
+  assert.equal(createGame(()=>0.5,undefined,{armor:3}).ranks.armor,3)
 })
 
 test('unavailable storage and malformed saves remain playable without overwriting old data', () => {
@@ -101,7 +102,7 @@ test('unavailable storage and malformed saves remain playable without overwritin
     let writes = 0
     const bank = createAccount(()=>({getItem:read,setItem:()=>writes++}))
     assert.equal(bank.persistent,false)
-    bank.credit(60)
+    bank.credit(80)
     assert.ok(bank.buy('armor',0))
     assert.equal(bank.coins,0)
     assert.equal(writes,0)
@@ -115,7 +116,43 @@ test('failed writes retain the current balance and upgrades for this page only',
   assert.ok(bank.buy('armor',0))
   assert.equal(bank.persistent,false)
   bank.refresh()
-  assert.equal(bank.coins,20)
+  assert.equal(bank.coins,0)
   assert.equal(bank.level('armor'),1)
   assert.equal(createAccount(store).coins,80)
+})
+
+test('the reference run unlocks, upgrades and maxes one primary on runs 1, 2 and 4', () => {
+  const score = earnings({distance:756,kills:3350,repairs:0,rescued:0})
+  assert.equal(score.total,158)
+  for (const key of slots.equipment) {
+    const bank = createAccount(storage())
+    for (const expected of [1,2,2,3]) {
+      bank.credit(score.total)
+      while (bank.buy(key,bank.level(key))) {}
+      assert.equal(bank.level(key),expected)
+    }
+    assert.equal(bank.coins,32)
+  }
+})
+
+test('single-slot saves keep progress and add independently priced support without a reset', () => {
+  const store = storage()
+  const old = {coins:300,levels:{turret:3,pulse:1,armor:0}}
+  store().setItem('ashen-road.workshop',JSON.stringify(old))
+  const bank = createAccount(store)
+  assert.ok(bank.persistent)
+  assert.equal(bank.coins,300)
+  for (const key of slots.support) assert.equal(bank.level(key),0)
+  for (const [tier,remaining] of [270,180,0].entries()) {
+    assert.ok(bank.buy('frame',tier))
+    assert.equal(bank.coins,remaining)
+  }
+  assert.equal(bank.buy('frame',3),false)
+  assert.equal(bank.buy('kit',0),false)
+  const resumed = createAccount(store)
+  assert.equal(resumed.level('frame'),3)
+  assert.equal(resumed.level('scanner'),0)
+  assert.equal(resumed.level('turret'),3)
+  assert.equal(resumed.level('pulse'),1)
+  assert.equal(resumed.coins,0)
 })

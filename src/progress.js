@@ -1,5 +1,11 @@
-export const prices = [60,120,240]
-export const rewards = { metresPerCoin:5, killsPerCoin:10, repair:8, rescue:15 }
+export const slots = {
+  equipment:['turret','pulse','armor'],
+  support:['frame','kit','scanner']
+}
+const primaryPrices = [80,180,340]
+const supportPrices = [30,90,180]
+export const pricesFor = key => slots.support.includes(key) ? supportPrices : primaryPrices
+export const rewards = { metresPerCoin:10, killsPerCoin:40, repair:8, rescue:15 }
 const saveKey = 'ashen-road.workshop'
 
 export function earnings({ distance,kills,repairs,rescued }) {
@@ -12,7 +18,8 @@ export function earnings({ distance,kills,repairs,rescued }) {
   return { rows,total:rows.reduce((sum,row)=>sum+row[2],0) }
 }
 
-const fresh = () => ({ coins:0, levels:{ turret:0, pulse:0, armor:0 } })
+const items = Object.values(slots).flat()
+const fresh = () => ({ coins:0, levels:Object.fromEntries(items.map(key=>[key,0])) })
 
 export function createAccount(storage = () => localStorage) {
   let data = fresh(), persistent = true
@@ -26,9 +33,11 @@ export function createAccount(storage = () => localStorage) {
         const { coins,levels } = JSON.parse(raw)
         if (!Number.isSafeInteger(coins) || coins<0) throw new Error('Invalid balance')
         next.coins = coins
-        for (const key of Object.keys(next.levels)) {
+        for (const key of items) {
           const n = levels[key]
-          if (!Number.isInteger(n) || n<0 || n>prices.length) throw new Error('Invalid equipment level')
+          // Saves from the single-slot workshop only contain the three primary levels.
+          if (n===undefined && slots.support.includes(key)) continue
+          if (!Number.isInteger(n) || n<0 || n>pricesFor(key).length) throw new Error('Invalid equipment level')
           next.levels[key] = n
         }
       }
@@ -56,7 +65,7 @@ export function createAccount(storage = () => localStorage) {
     },
     buy(key,level) {
       refresh()
-      const cost = prices[level]
+      const cost = pricesFor(key)[level]
       if (data.levels[key]!==level || !cost || data.coins<cost) return false
       data.coins -= cost
       data.levels[key]++
