@@ -56,9 +56,12 @@
     </form>
   </section>
   <div id="hud" hidden>
+    <div id="destination" class="tag" hidden>
+      <i data-icon="wrench"></i><i data-icon="person"></i><span id="siteLabel"></span><i data-icon="chevrons"></i>
+    </div>
     <section id="vitals">
       <div class="stat"><i data-icon="person"></i><div><div class="row">幸存者<span id="hp"></span></div><div class="track"><div id="life"></div></div></div></div>
-      <div class="stat"><i data-icon="truck"></i><div><div class="row">补给车<span id="vp"></span></div><div class="track"><div id="hull"></div></div></div></div>
+      <div class="stat"><i data-icon="truck"></i><div><div class="row"><span id="guard">补给车</span><span id="vp"></span></div><div class="track"><div id="hull"></div></div></div></div>
     </section>
     <section id="route">
       <div class="row"><span><i data-icon="flag"></i>07 号避难所</span><span id="remaining"></span></div>

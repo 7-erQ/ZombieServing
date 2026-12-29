@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGame, STEP, DISTANCE, GATE_Z, RADIUS, WAVES, wrecks, ATTACK_COOLDOWN, turret } from '../src/game.js'
+import { createGame, STEP, DISTANCE, GATE_Z, RADIUS, REACH, REPAIR, WAVES, wrecks, ATTACK_COOLDOWN, turret } from '../src/game.js'
 
 function seededGame(seed = 1) {
   return createGame(() => {
@@ -106,6 +106,77 @@ test('escort range, stopping, resuming and pause', () => {
   const before = JSON.stringify(game)
   game.step(STEP, idle)
   assert.equal(JSON.stringify(game), before)
+})
+
+test('the truck stays under attack during a real round trip, parts repair it only on return', () => {
+  const delivered = []
+  const game = createGame(() => 0.5,(type,site) => {
+    if (type === 'deliver') delivered.push(site)
+  })
+  const { hero, truck, sites:[parts] } = game
+  for (let i=0; i<180 && hero.x<parts.x; i++) game.step(STEP,{x:1,z:0})
+  const parked = truck.z
+  assert.ok(!game.moving && hero.x >= parts.x)
+  for (let i=0; i<50; i++) game.step(STEP,idle)
+  assert.equal(parts.progress,1)
+  assert.equal(truck.z,parked)
+  assert.ok(truck.hp < truck.maxHp)
+  assert.deepEqual(delivered,[])
+  const hp = truck.hp
+  game.enemies.length = 0
+  for (let i=0; i<155; i++) game.step(STEP,{x:-1,z:0})
+  assert.ok(game.moving && truck.z < parked)
+  assert.equal(truck.hp,Math.min(truck.maxHp,hp+REPAIR))
+  assert.deepEqual(delivered,[parts])
+  assert.equal(seededGame().sites[0].progress,0)
+})
+
+test('a rescue waits for contact, follows the route and boards just once', () => {
+  const game = seededGame()
+  const { hero,truck } = game
+  const site = game.sites.find(s => s.rescue)
+  truck.z = hero.z = site.z
+  hero.x = site.x
+  for (let i=0; i<20; i++) game.step(STEP,idle)
+  assert.ok(site.progress>0 && site.progress<1)
+  for (const phase of ['paused','upgrade']) {
+    game.phase = phase
+    const before = JSON.stringify(game)
+    game.step(STEP,idle)
+    assert.equal(JSON.stringify(game),before)
+  }
+  game.phase = 'playing'
+  hero.x += 3
+  game.step(STEP,idle)
+  assert.equal(site.progress,0)
+  hero.x = site.x
+  for (let i=0; i<55; i++) game.step(STEP,idle)
+  assert.equal(site.progress,1)
+  for (let i=0; i<45; i++) game.step(STEP,{x:1,z:0,dash:i===0})
+  assert.ok(site.person.x > site.x && site.person.x < hero.x)
+  assert.equal(site.delivered,false)
+  for (let i=0; i<85; i++) game.step(STEP,{x:1,z:0})
+  assert.ok(game.moving && site.person.boarding)
+  assert.equal(site.delivered,false)
+  for (let i=0; i<45; i++) game.step(STEP,idle)
+  assert.equal(site.delivered,true)
+  assert.ok(Math.abs(site.person.x-truck.x)<1.5)
+  assert.equal(game.sites.filter(s=>s.delivered).length,1)
+  assert.ok(game.moving)
+})
+
+test('exploration limits cover the expanded map and enemies behind the truck stay active near the scout', () => {
+  const game = seededGame()
+  const { hero,truck,enemies } = game
+  hero.x = REACH
+  hero.z = REACH
+  Object.assign(enemies[0], {x:REACH-1, z:REACH, hp:200})
+  game.step(STEP,{x:1,z:1,dash:true})
+  assert.equal(hero.x,REACH)
+  assert.equal(hero.z,REACH)
+  assert.equal(truck.z,0)
+  assert.equal(enemies[0].id,1)
+  assert.ok(enemies[0].hp<200)
 })
 
 test('auto-fire targets nearest, upgrade freezes the run and applies exactly once', () => {

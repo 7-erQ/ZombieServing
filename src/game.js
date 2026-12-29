@@ -1,6 +1,14 @@
 export const DISTANCE = 270
 export const GATE_Z = -DISTANCE + 2.65
 export const RADIUS = 5
+export const REACH = 30
+export const SEARCH_RADIUS = 2.1
+export const REPAIR = 65
+export const sites = [
+  [17,0.85], [-16,-15,true], [18,-42], [-19,-55,true],
+  [-17,-97], [17,-115,true], [19,-167], [-17,-185,true],
+  [-17,-236], [18,-246,true]
+].map(([x,z,rescue = false]) => ({ x,z,rescue, shelter:{ x, z:z-3.75, cos:0, sin:1 } }))
 export const DASH_COOLDOWN = 3
 export const ATTACK_COOLDOWN = 1
 export const WAVES = [65, 140, 220]
@@ -18,6 +26,7 @@ export const wrecks = [
   [5.87,-211,-1.17,1], [-6.71,-228,-0.57,3], [5.65,-232,0.78,2],
   [-6.87,-246,0.13,2], [5.34,-255,0.65,1]
 ].map(([x,z,yaw,variant]) => ({ x,z,yaw,variant,cos:Math.cos(yaw),sin:Math.sin(yaw) }))
+const obstacles = [...wrecks, ...sites.map(site => site.shelter)]
 
 export const upgrades = {
   rapid:  { name: '快拆弹匣', icon: 'ammo', text: '自动步枪射速提高 35%' },
@@ -32,11 +41,49 @@ export const upgrades = {
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x))
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
-// Resolve contact in car-local space. The separation also determines melee reach.
-function outsideCar(actor, car, radius) {
-  const { cos = 1, sin = 0 } = car
-  const x = (actor.x-car.x)*cos - (actor.z-car.z)*sin
-  const z = (actor.z-car.z)*cos + (actor.x-car.x)*sin
+function follow(person,game,dt) {
+  const { hero,truck,moving } = game
+  // Keep the route around wrecks even when the player dashes. Once they
+  // return to the escort circle the passenger walks the last steps to the truck.
+  const path = person.path
+  if (moving) person.boarding = true
+  if (!person.boarding) {
+    if (dist(path.at(-1) ?? person,hero)>0.32) path.push({ x:hero.x, z:hero.z })
+    if (dist(person,hero)<=1.2 && path.length<=5) return false
+  }
+  const next = path[0] ?? truck
+  const d = dist(person,next)
+  const amount = d > 0 ? Math.min(1,dt*7/d) : 1
+  person.facing = Math.atan2(person.x-next.x,person.z-next.z)
+  person.x += (next.x-person.x)*amount
+  person.z += (next.z-person.z)*amount
+  if (amount === 1) path.shift()
+  return person.boarding && outsideBox(person,truck,0.36)<0.45
+}
+
+function explore(game, dt, emit) {
+  const { hero, truck, moving } = game
+  for (const site of game.sites) {
+    if (site.delivered) continue
+    if (site.progress < 1) {
+      site.progress = dist(hero,site) <= SEARCH_RADIUS ? Math.min(1,site.progress+dt/0.8) : 0
+      if (site.progress < 1) continue
+      emit('pickup',site)
+    }
+    const atTruck = site.person ? follow(site.person,game,dt) : moving
+    if (!atTruck) continue
+    const repair = site.rescue ? 0 : Math.min(truck.maxHp-truck.hp,REPAIR)
+    truck.hp += repair
+    site.delivered = true
+    emit('deliver',site,repair)
+  }
+}
+
+// Camps and wrecks share a 2 × 4.26 m footprint. Separation also determines melee reach.
+function outsideBox(actor, box, radius) {
+  const { cos = 1, sin = 0 } = box
+  const x = (actor.x-box.x)*cos - (actor.z-box.z)*sin
+  const z = (actor.z-box.z)*cos + (actor.x-box.x)*sin
   const dx = x - clamp(x, -1, 1)
   const dz = z - clamp(z, -2.13, 2.13)
   const length = Math.hypot(dx, dz)
@@ -50,8 +97,8 @@ function outsideCar(actor, car, radius) {
 }
 
 function avoidScenery(actor,radius) {
-  for (const car of wrecks) {
-    if (Math.abs(car.z-actor.z)<3 && Math.abs(car.x-actor.x)<3) outsideCar(actor,car,radius)
+  for (const box of obstacles) {
+    if (Math.abs(box.z-actor.z)<3 && Math.abs(box.x-actor.x)<3) outsideBox(actor,box,radius)
   }
   const overlapX = Math.abs(actor.x) - (4.3-radius)
   const overlapZ = GATE_Z+0.42+radius - actor.z
@@ -73,6 +120,10 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
   const enemies = []
   const game = {
     hero, truck, enemies, ranks, phase: 'playing', time: 0, moving: true,
+    sites: sites.map(s => ({
+      ...s, progress:0, delivered:false,
+      person:s.rescue ? { x:s.x, z:s.z-1.1, facing:Math.sign(s.x)*Math.PI/2, path:[], boarding:false } : null
+    })),
     kills: 0, level: 1, xp: 0, required: 7, choices: [], wave: 0, warning: 0,
     get distance() { return -truck.z },
     step, choose
@@ -109,8 +160,13 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
     if (spawnIn > 0 || enemies.length > 110) return
     spawnIn = (0.6 + random() * 0.8) / (2.4 + 6.5 * progress)
     const flank = random() < 0.45
-    const x = flank ? (random() < 0.5 ? -1 : 1) * (12 + random() * 3) : random() * 16 - 8
-    const z = truck.z + (flank ? random() * 14 - 12 : -14 - random() * 5)
+    let x = flank ? (random() < 0.5 ? -1 : 1) * (12 + random() * 3) : random() * 16 - 8
+    let z = truck.z + (flank ? random() * 14 - 12 : -14 - random() * 5)
+    // The old spawn strips are now walkable. Keep arrivals clear of the scout.
+    if (Math.hypot(x-hero.x,z-hero.z) < 6) {
+      if (flank) x = hero.x + Math.sign(x)*10
+      else z = hero.z - 10
+    }
     const roll = random()
     const kind = progress > 0.15 && roll < 0.09 ? 'heavy' : roll > 0.84 ? 'runner' : 'walker'
     spawn(x, z, kind)
@@ -130,12 +186,12 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
       emit('dash', hero)
     }
     const stride = (hero.dash ? 17 : length > 0 ? 5.7 : 0) * dt
-    hero.x = clamp(hero.x + hero.dx * stride, -7.5, 7.5)
-    hero.z = clamp(hero.z + hero.dz * stride, truck.z - 9, truck.z + 9)
+    hero.x = clamp(hero.x + hero.dx * stride, -REACH, REACH)
+    hero.z = clamp(hero.z + hero.dz * stride, Math.max(truck.z-REACH,-DISTANCE-3), truck.z+REACH)
     avoidScenery(hero,0.34)
     game.moving = dist(hero, truck) <= RADIUS
     if (game.moving) truck.z = Math.max(-DISTANCE, truck.z - 2.4 * dt)
-    outsideCar(hero, truck, 0.34)
+    outsideBox(hero, truck, 0.34)
   }
 
   function wound(enemy, damage) {
@@ -213,7 +269,7 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
   function advanceEnemies(dt) {
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i]
-      if (e.hp <= 0 || e.z > truck.z + 15) {
+      if (e.hp <= 0 || e.z > Math.max(truck.z+15,hero.z+6)) {
         enemies.splice(i, 1)
         continue
       }
@@ -236,7 +292,7 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
         b.z -= dz * push
       }
       avoidScenery(e,e.radius)
-      const truckGap = outsideCar(e, truck, e.radius) - (e.radius + 0.18)
+      const truckGap = outsideBox(e, truck, e.radius) - (e.radius + 0.18)
       const heroGap = hero.dash ? Infinity : dist(e, hero) - (e.radius + 0.54)
       e.contactIn = Math.min(heroGap,truckGap) / e.speed
       if (e.attack > 0) continue
@@ -282,6 +338,7 @@ export function createGame(random = Math.random, emit = () => {}, equipment = 's
     game.time += dt
     for (const unit of [hero, truck]) unit.hurt = Math.max(0, unit.hurt - dt)
     move(dt, input)
+    explore(game,dt,emit)
     spawnGroup(dt)
     shoot(dt)
     if (truck.turret) fireTurret()

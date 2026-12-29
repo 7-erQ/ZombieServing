@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { ATTACK_COOLDOWN } from './game.js'
+import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { ATTACK_COOLDOWN, sites } from './game.js'
 import { loadModel } from './geometry.js'
 
 const { clamp, smoothstep, damp, euclideanModulo } = T.MathUtils
@@ -81,7 +82,7 @@ function rig(model) {
       const weight = base*smoothstep(t,0,0.16)*(1-smoothstep(t,0.49,Attack.getClip().duration))
       sample(Attack,t,weight)
       base -= weight
-    } else {
+    } else if (Fire) {
       const elapsed = time-unit.lastShot
       sample(Guard,Guard.getClip().duration,(state.guard ?? 0)*smoothstep(elapsed,0.025,0.16)*base)
       sample(Fire,elapsed+0.012,elapsed < Fire.getClip().duration ? base : 0)
@@ -95,7 +96,7 @@ function rig(model) {
     sample(Fall,age,fall)
     mixer.update(0)
     const twist = unit.kind ? 0 : angle(unit.facing-state.yaw)
-    const recoil = unit.kind ? 1.46*unit.hurt : unit.hurt*0.46
+    const recoil = (unit.hurt ?? 0)*(unit.kind ? 1.46 : 0.46)
     waist.rotation.set(((unit.dash ? 0.26 : 0)-recoil)*(1-fall),twist*(1-fall),0,'YXZ')
     return state.yaw + Math.PI
   }
@@ -154,6 +155,18 @@ export async function people(scene) {
   const [scout, ...models] = await Promise.all(['Scout','Drifter','Clerk','Brute'].map(loadModel))
   scene.add(scout)
   const heroRig = rig(scout)
+  const survivors = sites.flatMap((site,index) => {
+    if (!site.rescue) return []
+    const actor = clone(scout)
+    actor.getObjectByName('Kit').visible = false
+    const body = actor.getObjectByProperty('isSkinnedMesh',true)
+    body.material = body.material.clone()
+    body.material.color.set(0x89ffde)
+    actor.animations = scout.animations.filter(clip => !['Fire','Guard'].includes(clip.name))
+    actor.scale.setScalar(0.95)
+    scene.add(actor)
+    return [{ actor, index, pose:rig(actor).pose }]
+  })
   const weapon = scout.getObjectByName('Muzzle'), muzzle = new T.Vector3()
   const pelvis = scout.getObjectByName('Hips'), center = new T.Vector3()
   const batches = models.map(model=>crowd(scene,model))
@@ -162,7 +175,15 @@ export async function people(scene) {
     batches[group].draw(unit,time,body)
   }
 
-  function update(hero,enemies,time,fallen,deathAge) {
+  function update({hero,enemies,sites},time,fallen,deathAge) {
+    for (const { actor,index,pose } of survivors) {
+      const site = sites?.[index]
+      actor.visible = !!site && !site.delivered && Math.abs(site.person.z-hero.z)<28
+      if (!actor.visible) continue
+      const {person} = site
+      actor.position.set(person.x,0,person.z)
+      actor.rotation.y = pose(person,time,0.95)
+    }
     scout.position.set(hero.x,0,hero.z)
     scout.rotation.y = heroRig.pose(hero,time,1,deathAge,rifleBlocked(hero,enemies))
     const flash = smoothstep(hero.hurt-deathAge,0.21,0.36)

@@ -1,5 +1,5 @@
 import { createScene } from './scene.js'
-import { createGame, STEP, DISTANCE, DASH_COOLDOWN, WAVES, upgrades, turret } from './game.js'
+import { createGame, STEP, DISTANCE, DASH_COOLDOWN, WAVES, REACH, REPAIR, upgrades, turret } from './game.js'
 import { setupWorkshop } from './workshop.js'
 import { icon } from './icons.js'
 import { soundEffects } from './sound.js'
@@ -10,6 +10,7 @@ const keys = new Set()
 const input = { x:0, z:0, dash:false }
 let game, scene, preview, pointer, motorOn = false
 let clock = 0, last = 0, accumulator = 0, deathAge = 0
+let receipt
 
 for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = icon(node.dataset.icon)
 for (const d of WAVES) {
@@ -46,8 +47,48 @@ function updateText(id,value) {
   if ($(id).textContent !== String(value)) $(id).textContent = value
 }
 
+function exploration() {
+  const { hero,truck,moving,sites } = game
+  const range = unit => Math.hypot(unit.x-hero.x,unit.z-hero.z)
+  const separation = range(truck)
+  const tag = $('destination')
+  $('guard').classList.toggle('danger',truck.hurt>0)
+  updateText('guard',moving ? '补给车' : (truck.hurt ? '遇袭 ' : '驻守 ')+Math.round(separation)+'m')
+  const returning = sites.find(s=>s.progress===1 && !s.delivered)
+  let target, nearest = separation>10 ? 16 : 24
+  if (!returning) for (const site of sites) {
+    if (site.delivered) continue
+    const d = range(site)
+    if (d < nearest) { nearest = d; target = site }
+  }
+  tag.hidden = !target
+  if (target) {
+    const { x,z,rescue,progress } = target
+    tag.classList.toggle('rescue',rescue)
+    tag.lastElementChild.hidden = progress > 0
+    tag.lastElementChild.style.transform = 'rotate('+Math.atan2(z-hero.z,x-hero.x)+'rad)'
+    const name = rescue ? '生还者' : '维修箱'
+    const action = rescue ? '接应中' : '搜集中'
+    const point = scene.project(target)
+    tag.style.setProperty('--x',(50+point.x*50)+'%')
+    tag.style.setProperty('--y',(50-point.y*50)+'%')
+    updateText('siteLabel',progress ? action+' '+Math.floor(progress*100)+'%' : name+' · '+Math.ceil(nearest)+' m')
+  }
+  if (game.warning>0) return '前方尸潮来袭'
+  if (returning?.person?.boarding) return '生还者正在上车'
+  if (returning) return (returning.rescue ? '生还者跟随中' : '已取得维修箱')+' · 返回护送圈'
+  if (receipt && game.time<receipt.until) return receipt.text
+  if (!moving) {
+    if (Math.max(Math.abs(hero.x),Math.abs(hero.z-truck.z))>=REACH) return '已到探索边界 · 返回护送圈'
+    if (target?.progress) return ''
+    if (target && nearest<14) return target.rescue ? '进入绿圈，接应生还者' : '进入标记圈，搜集维修箱'
+    return '返回护送圈，继续前进'
+  }
+  return game.time<5 ? '跟随补给车，或离车探索' : ''
+}
+
 function hud() {
-  const { hero,truck,xp,required,moving,level,kills,distance,warning } = game
+  const { hero,truck,xp,required,level,kills,distance,warning } = game
   const health = (unit,label,bar) => {
     updateText(label, Math.ceil(unit.hp)+' / '+unit.maxHp)
     $(bar).style.width = unit.hp/unit.maxHp*100+'%'
@@ -61,8 +102,7 @@ function hud() {
   updateText('remaining',Math.ceil(DISTANCE-distance)+' m')
   $('progress').style.width = distance/DISTANCE*100+'%'
   updateText('kills',kills)
-  const notice = warning > 0 ? '前方尸潮来袭' : !moving ? '靠近补给车，继续前进' :
-    game.time < 5 ? '跟随车辆，留在金色护送圈内' : ''
+  const notice = exploration()
   $('notice').hidden = !notice
   $('notice').classList.toggle('alert',warning>0)
   updateText('notice',notice)
@@ -108,7 +148,8 @@ function help() {
   dialog('FIELD MANUAL','操作指南',`
     <div class="guide">
       <p>${icon('wrench')}<span>出发前可在<b>改造工坊</b>免费换涂装、选装一件装备。重新开始时保留配置，刷新页面后恢复原厂。</span></p>
-      <p>${icon('truck')}<span>留在金色圈内，补给车会自动前进。离开后停车，返回即可继续。守在车头两侧，更容易截住尸潮。</span></p>
+      <p>${icon('truck')}<span>金色圈内自动护送。离圈后车会驻守，远离时分屏，靠近时合屏。留意车况，及时返回。</span></p>
+      <p>${icon('person')}<span>在路边标记圈内停留，带回维修箱可修复最多 ${REPAIR} 点车况。接应生还者后，带他们回车上。</span></p>
       <p>${icon('dash')}<span><b>WASD / 方向键</b> 或按住拖动来移动。按<b>空格</b>或点冲刺按钮，短时间避开伤害。</span></p>
       <p>${icon('ammo')}<span>步枪自动攻击最近的丧尸。击杀获得经验，升级时点选强化或按 <b>1 / 2 / 3</b>。</span></p>
       <p>${icon('flag')}<span>护送车辆抵达 07 号避难所。人或车生命归零则失败。按 <b>Esc</b> 暂停。</span></p>
@@ -134,11 +175,14 @@ function choose(i) {
 
 function results() {
   const won = game.phase === 'won'
+  const delivered = game.sites.filter(s=>s.delivered)
+  const rescued = delivered.filter(s=>s.rescue).length
   const reason = won ? '补给车已安全驶入 07 号避难所。' :
     game.hero.hp <= 0 ? '幸存者倒下了，护送任务中断。' : '补给车已被摧毁，护送任务中断。'
   dialog(won ? 'MISSION COMPLETE' : 'MISSION FAILED',won ? '护送成功' : '护送失败',
     `<p>${reason}</p><div class="results"><span>护送距离<b>${Math.floor(game.distance)} m</b></span>
-    <span>击杀丧尸<b>${game.kills}</b></span><span>等级<b>LV. ${game.level}</b></span></div>`,
+    <span>击杀丧尸<b>${game.kills}</b></span><span>等级<b>LV. ${game.level}</b></span></div>
+    <p>送回维修箱 ${delivered.length-rescued} 个　·　生还者上车 ${rescued} 人</p>`,
     [['再次护送',start],['返回主菜单',menu]])
 }
 
@@ -171,12 +215,19 @@ function start() {
   sound.unlock()
   sound.play('select')
   scene.reset()
+  receipt = null
   game = createGame(Math.random,(type,a,b)=>{
+    if (type === 'pickup') return sound.play('select')
+    if (type === 'deliver') {
+      const text = a.rescue ? '生还者已上车' : b ? '维修完成 · 车况 +'+Math.round(b) : '维修箱已送回 · 车况完好'
+      receipt = { text, until:game.time+2.3 }
+      sound.play('select')
+      return
+    }
     scene.event(type,a,b)
     sound.play(type)
   },$('loadout').elements.equipment.value)
   inventory()
-  hud()
   $('menu').hidden = $('workshop').hidden = true
   $('hud').hidden = $('pause').hidden = false
   last = performance.now()
@@ -261,7 +312,6 @@ function frame(now) {
       accumulator -= STEP
       input.dash = false
     }
-    hud()
     if (game.phase !== 'playing') {
       clearInput()
       if (game.phase === 'upgrade') showChoices()
@@ -280,6 +330,7 @@ function frame(now) {
   }
   if ($('workshop').hidden) scene.render(game,clock,active || falling ? elapsed : 0,game?.hero.hp === 0 ? deathAge : 0)
   else preview(clock)
+  if (active) hud()
   requestAnimationFrame(frame)
 }
 

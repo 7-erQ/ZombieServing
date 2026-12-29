@@ -1,8 +1,9 @@
 import * as T from 'three'
-import { RADIUS } from './game.js'
-import { loadModel, paintedMetal, radialMap } from './geometry.js'
+import { RADIUS, SEARCH_RADIUS, sites } from './game.js'
+import { loadModel, model, solid, paintedMetal, radialMap } from './geometry.js'
 import { makeTruck } from './truck.js'
 import { garage } from './garage.js'
+import { escortCamera } from './camera.js'
 import { road } from './road.js'
 import { people } from './people.js'
 import { effects } from './effects.js'
@@ -14,7 +15,8 @@ function lens(renderer,view) {
   const camera = new T.OrthographicCamera(-1,1,1,-1,0,1)
   const uniforms = {
     frame:{value:target.texture}, depthMap:{value:target.depthTexture},
-    pixel:{value:new T.Vector2()}, menu:{value:1}, focus:{value:0}
+    pixel:{value:new T.Vector2()}, menu:{value:1}, focus:{value:0},
+    divider:{value:new T.Vector4(0,0,0,0)}, warning:{value:0}
   }
   const shader = new T.ShaderMaterial({
     uniforms,
@@ -27,7 +29,8 @@ function lens(renderer,view) {
     fragmentShader:`
       uniform sampler2D frame, depthMap;
       uniform vec2 pixel;
-      uniform float menu, focus;
+      uniform float menu, focus, warning;
+      uniform vec4 divider;
       varying vec2 coord;
       float depth(vec2 uv) {
         return ${(view.near*view.far).toFixed(2)} / (${view.far.toFixed(2)} - ${(view.far-view.near).toFixed(2)} * texture2D(depthMap,uv).x);
@@ -50,7 +53,8 @@ function lens(renderer,view) {
       void main() {
         vec2 p = coord-0.5;
         float grain = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(0.06711,0.005837))));
-        float blur = smoothstep(mix(0.23,0.108,menu),0.52,abs(p.y-p.x*0.042));
+        float seam = dot(p,divider.xy)+divider.z;
+        float blur = smoothstep(mix(0.23,0.108,menu),0.52,abs(p.y-p.x*0.042)*(1.-0.32*divider.w));
         if (focus > 0.) blur = smoothstep(2.8,6.4,depth(coord)-focus);
         float radius = blur * mix(0.0078,0.011,menu);
         vec3 col = texture2D(frame,coord).rgb;
@@ -74,26 +78,55 @@ function lens(renderer,view) {
         gl_FragColor = vec4(col,1.);
         #include <colorspace_fragment>
         gl_FragColor.rgb += (grain-0.5)*0.019;
+        if (divider.w > 0.) {
+          float d = seam / length(divider.xy*pixel);
+          vec3 ink = mix(vec3(1.,0.83,0.49),vec3(1.,0.25,0.09),warning);
+          vec3 stripe = mix(ink,vec3(0.064,0.057,0.042),smoothstep(0.55,1.7,abs(d)));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb,stripe,divider.w*(1.-smoothstep(2.,3.,abs(d))));
+          if (d < 0.) gl_FragColor.r += warning*0.42*exp(d*0.021)*divider.w;
+        }
       }`
   })
   const quad = new T.Mesh(new T.PlaneGeometry(2,2),shader)
+  const clip = new T.Plane()
+  const { value:line } = uniforms.divider
   return {
     resize(w,h) {
       target.setSize(w,h)
       uniforms.pixel.value.set(1/w,1/h)
     },
-    draw(scene,view,menu,focus = 0) {
+    draw(scene,view,menu,focus = 0,escort,hurt = 0) {
       uniforms.menu.value = menu ? 1 : 0
       uniforms.focus.value = focus
+      uniforms.warning.value = Math.min(1,hurt*4)
+      if (escort) line.copy(escort.line)
+      else line.set(0,0,0,0)
       renderer.setRenderTarget(target)
-      renderer.render(scene,view)
+      // Keep one clip plane on the road, including the menu. Changing the
+      // plane count recompiles all scene materials on the first split.
+      clip.setComponents(0,1,0,100)
+      renderer.clippingPlanes.push(clip)
+      if (line.w > 0) {
+        // Project the same screen cut through each eye. Share the color/depth
+        // buffers, shadow map and post-process pass, even for a diagonal cut.
+        const p = view.projectionMatrix.elements
+        clip.normal.set(line.x*p[0],line.y*p[5],-2*line.z).normalize().applyQuaternion(view.quaternion)
+        clip.constant = -clip.normal.dot(view.position)
+        renderer.render(scene,view)
+        clip.normal.negate()
+        clip.constant = -clip.normal.dot(escort.second.position)
+        renderer.autoClear = renderer.shadowMap.autoUpdate = false
+        renderer.render(scene,escort.second)
+        renderer.autoClear = renderer.shadowMap.autoUpdate = true
+      } else renderer.render(scene,view)
+      renderer.clippingPlanes.pop()
       renderer.setRenderTarget(null)
       renderer.render(quad,camera)
     }
   }
 }
 
-function markers(scene) {
+function markers(scene,paint) {
   function ring(radius, width, color, opacity) {
     const mesh = new T.Mesh(new T.RingGeometry(radius-width,radius,128),new T.MeshBasicMaterial({
       transparent:true,color,opacity,depthWrite:false
@@ -105,19 +138,43 @@ function markers(scene) {
   const orbit = ring(RADIUS,0.034,0xffdb83,0.63)
   const glow = ring(RADIUS,0.16,0xffd675,0.12)
   const player = ring(0.55,0.063,0x88f8ff,0.95)
-  const arrow = new T.Mesh(new T.ConeGeometry(0.174,0.356,3),new T.MeshBasicMaterial({color:0xffbf36}))
-  scene.add(arrow)
+  const crate = model()
+  crate.box(0xe89922,0,0.25,0,0.86,0.48,0.57)
+  crate.box(0x343832,0,0.37,0,0.905,0.055,0.61)
+  for (const s of [-1,1]) crate.box(0x41443c,s*0.31,0.25,0,0.065,0.51,0.6)
+  crate.box(0x262720,0,0.54,0,0.29,0.085,0.1)
+  const caseMesh = crate.build()
+  const stops = sites.map(({x,z,rescue}) => {
+    const color = rescue ? 0x62ffca : 0xffc147
+    const zone = ring(SEARCH_RADIUS,0.076,color,0.85)
+    const fill = ring(SEARCH_RADIUS,SEARCH_RADIUS,color,0.12)
+    const progress = ring(SEARCH_RADIUS,0.2,0xfff7d0,1)
+    zone.position.set(x,0.052,z)
+    fill.position.set(x,0.04,z)
+    progress.position.set(x,0.068,z)
+    const item = rescue ? ring(0.5,0.076,color,0.96) : solid(caseMesh,paint)
+    item.position.set(x,0.04,z-0.75)
+    if (!rescue) scene.add(item)
+    return { zone,fill,progress,item }
+  })
   return (game,menu,time) => {
-    for (const mesh of [orbit,glow,player,arrow]) mesh.visible = !menu
+    for (const mesh of [orbit,glow,player]) mesh.visible = !menu
     const { hero,truck,moving } = game
     player.position.set(hero.x,0.048,hero.z)
     orbit.position.set(0,0.039,truck.z)
     glow.position.copy(orbit.position)
     orbit.material.color.set(moving ? 0xffda79 : 0xff8736)
     orbit.material.opacity = moving ? 0.52 : 0.74+Math.sin(time*8)*0.24
-    arrow.visible = !menu && !moving
-    arrow.position.set(0,3.13+0.119*Math.sin(time*5),truck.z)
-    arrow.rotation.z = Math.PI
+    stops.forEach(({zone,fill,progress,item},i) => {
+      const site = game.sites?.[i]
+      const open = !!site && site.progress < 1
+      zone.visible = fill.visible = open
+      fill.material.opacity = 0.13 + 0.05*Math.sin(time*4)
+      progress.visible = open && site.progress > 0
+      if (progress.visible) progress.geometry.setDrawRange(0,Math.floor(site.progress*128)*6)
+      item.visible = open || (!!site?.person && !site.delivered)
+      if (site?.person) item.position.set(site.person.x,0.048,site.person.z)
+    })
   }
 }
 
@@ -138,7 +195,7 @@ export async function createScene(canvas) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(25,1,0.5,120)
-  scene.background = new T.Color(0xeec797)
+  renderer.setClearColor(0xeec797)
   scene.fog = new T.FogExp2(0xe2b986,0.009)
   const sun = new T.DirectionalLight(0xffdfbf,3.89)
   sun.castShadow = true
@@ -160,7 +217,8 @@ export async function createScene(canvas) {
   const truck = makeTruck(vehicle,soft,fittings)
   scene.add(vehicle)
   const fx = effects(scene,soft,terrain.fireSites,truck.muzzle)
-  const mark = markers(scene), post = lens(renderer,camera), intro = titleCast()
+  const mark = markers(scene,paint), post = lens(renderer,camera), intro = titleCast()
+  const escort = escortCamera(camera)
   const center = new T.Vector3()
   let resized = true
   function resize() {
@@ -202,21 +260,24 @@ export async function createScene(canvas) {
       const side = portrait ? 0 : r*camera.aspect*0.084
       center.set(Math.cos(yaw)*side,portrait ? -1.13 : 0.81,-Math.sin(yaw)*side)
       camera.position.set(-Math.sin(yaw)*r, r*0.734,-Math.cos(yaw)*r).add(center)
-    } else {
-      const height = Math.max(34,Math.min(57,46/camera.aspect))
-      center.set(game.hero.x*0.43,0.31,z-0.72+(game.hero.z-z)*0.54)
-      camera.position.set(0.116*height,height,0.764*height).add(center)
-    }
-    camera.lookAt(center)
-    sun.position.set(menu ? -17 : 21,20,z+(menu?11:-14))
-    sun.target.position.z = z
+      camera.lookAt(center)
+    } else escort.frame(game.hero,game.truck)
+    const shift = menu ? 0 : escort.line.w*0.5
+    sun.target.position.set(game.hero.x*shift,0,z+(game.hero.z-z)*shift)
+    sun.position.set(menu ? -17 : 21,20,menu?11:-14).add(sun.target.position)
+    sun.shadow.camera.zoom = 1-shift*0.5
+    sun.shadow.camera.updateProjectionMatrix()
     scene.fog.density = menu ? 0.0066 : 0.0031
-    terrain.update(z)
+    terrain.update(z,game.hero.z)
     truck.update(game.truck,time,menu)
     mark(game,menu,time)
-    cast.update(game.hero,game.enemies,game.time ?? time,fx.fallen,deathAge)
+    cast.update(game,game.time ?? time,fx.fallen,deathAge)
     fx.update(game,time,dt,camera,menu,cast)
-    post.draw(scene,camera,menu)
+    post.draw(scene,camera,menu,0,run && escort,game.truck.hurt)
   }
-  return { render, preview, equip:truck.equip, event:fx.event, reset:fx.reset, fallDuration:cast.fallDuration }
+  const point = new T.Vector3()
+  function project(site) {
+    return point.set(site.x,site.rescue ? 4.05 : 2.8,site.z).project(camera)
+  }
+  return { render, project, preview, equip:truck.equip, event:fx.event, reset:fx.reset, fallDuration:cast.fallDuration }
 }

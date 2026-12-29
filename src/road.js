@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { DISTANCE, GATE_Z, WAVES, wrecks } from './game.js'
+import { DISTANCE, GATE_Z, REACH, WAVES, wrecks, sites } from './game.js'
 import { canvasMap, loadModel, model, seeded, solid } from './geometry.js'
 
 async function terrain(scene) {
@@ -46,7 +46,7 @@ async function terrain(scene) {
       diffuseColor.rgb *= ground * (0.74 + 1.61 * cracks);
       `)
   }
-  const g = new T.PlaneGeometry(104, DISTANCE+150).rotateX(-Math.PI/2)
+  const g = new T.PlaneGeometry(168, DISTANCE+150).rotateX(-Math.PI/2)
   g.translate(0,0,-DISTANCE/2)
   const { uv, position } = g.attributes
   for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i), position.getZ(i))
@@ -195,6 +195,52 @@ function checkpoint() {
   return m.build()
 }
 
+function outpost(rescue) {
+  const m = model()
+  const iron = 0x373b36, linen = 0xe8d9b2, paint = rescue ? 0x257c78 : 0xc27324
+  for (const x of [-1.97,1.97]) {
+    for (const z of [-0.92,0.92]) m.rod(iron,x,0,z,x,2.16,z,0.055)
+    m.rod(iron,x,1.53,0.92,x,2.16,0.25,0.037)
+  }
+  if (rescue) {
+    // An open-front field tent with a two-piece flysheet.
+    m.box(0x343b32,0,0.98,-0.91,3.94,1.96,0.08)
+    for (const s of [-1,1]) {
+      m.box(0x44635c,s*1.95,0.92,0,0.07,1.84,1.93)
+      m.box(paint,s*0.99,2.26,0,2.25,0.085,2.38,0,0,-s*0.36)
+      m.box(0x4a7267,s*1.49,0.94,0.89,0.92,1.9,0.08)
+      m.rod(linen,0,2.67,1.15,s*2.03,1.92,1.15,0.052)
+      for (const z of [-0.92,0.92]) m.rod(iron,0,2.68,z,s*2.07,1.9,z,0.035)
+    }
+    m.box(linen,1,2.32,0,1.24,0.04,1.15,0,0,-0.36)
+    for (const v of [true,false]) m.box(0xbc3824,1,2.36,0,v?0.29:0.88,0.03,v?0.88:0.29,0,0,-0.36)
+    m.box(0x70674e,0,0.27,0.19,1.83,0.24,0.81)
+    m.box(linen,-0.62,0.44,0.2,0.4,0.13,0.71)
+  } else {
+    m.box(0x5f4732,0,0.24,0,4.28,0.46,2.08)
+    for (let i=0;i<14;i++) {
+      m.box(i%2 ? 0x7c3d21 : 0x974e25,i*0.288-1.87,1.16,-0.79,0.29,1.65,0.11)
+      m.box(i%2 ? 0x555950 : 0x6c6e5c,i*0.31-2.01,2.21,-0.28,0.313,0.08,1.72,0.12)
+    }
+    m.box(paint,0,2.16,0.58,4.38,0.21,0.1)
+    for (const x of [-1.59,-0.84]) {
+      m.cyl(0xa94528,x,1,0.57,0.34,1.06,0.34)
+      for (const h of [0.53,0.79,1.19,1.49]) m.cyl(h===1.19?linen:iron,x,h,0.57,0.36,h===1.19?0.18:0.047,0.36)
+    }
+    for (let i=0;i<3;i++) {
+      const x = i===0 ? 1.35 : 0.23, y = i===2 ? 1.47 : 0.81
+      m.box(i===1 ? 0x656449 : paint,x,y,0.36,1.04,0.63,1.01)
+      for (const s of [-1,1]) m.box(iron,x+s*0.34,y,0.36,0.069,0.668,1.05)
+      m.box(linen,x,y+0.07,0.88,0.24,0.14,0.02)
+    }
+  }
+  m.rod(iron,-1.96,2,0.9,-1.96,3.53,0.9,0.035)
+  m.box(paint,-1.45,3.15,0.9,1.01,0.64,0.04)
+  m.box(linen,-1.47,3.15,0.9,0.46,0.12,0.06)
+  if (rescue) m.box(linen,-1.47,3.15,0.9,0.12,0.46,0.06)
+  return m.build()
+}
+
 export async function road(scene, paint, soft) {
   const [pickup, van, wagon, { dirt, asphalt }] = await Promise.all([
     loadModel('Pickup'), loadModel('Van'), loadModel('Wagon'), terrain(scene)
@@ -202,6 +248,7 @@ export async function road(scene, paint, soft) {
   const junk = [pickup, van, wagon, pickup].map(model => model.children[0])
   const rng = seeded(407), dummy = new T.Object3D()
   const fence = roadside(), tree = deadTree(rng), barrier = checkpoint()
+  const tent = outpost(true), depot = outpost(false)
   const weeds = grass(75,false), shrub = grass(46,true)
   const dry = new T.MeshLambertMaterial({ vertexColors:true, side:T.DoubleSide })
   const rock = new T.IcosahedronGeometry(1,1)
@@ -234,29 +281,43 @@ export async function road(scene, paint, soft) {
       if (d<start || d>=start+28) continue
       for (const side of [-1,1]) add(barrier,side*8.13,0,-d-5,1,1,1,0)
     }
+    for (const {shelter:{x,z},rescue} of sites) {
+      if (-z<start || -z>=start+28) continue
+      add(rescue?tent:depot,x,0,z,1,1,1,0)
+      add(patch,x,0.023,z,7.8,4.6,1,0,contact)
+    }
     for (const side of [-1,1]) {
-      if (side < 0 || start%3 === 0) {
-        add(fence,side*8.9,0,-start-(side<0?10:1),1,1,1,side<0?0:Math.PI)
+      const access = z => sites.some(s=>s.x*side>0 && Math.abs(s.z-z)<3)
+      const rail = -start-(side<0?10:1)
+      if ((side < 0 || start%3 === 0) && !sites.some(s=>s.x*side>0 && Math.abs(s.z-(rail-side*7.6))<10)) {
+        add(fence,side*8.9,0,rail,1,1,1,side<0?0:Math.PI)
       }
-      for (let i = 0; i < 4; i++) {
-        const x = side*(10.5 + rng()*7.9), z = -start-rng()*28
+      for (let i = 0; i < 10; i++) {
+        const x = side*(10.5 + rng()*28), z = -start-rng()*28
+        if (Math.abs(x)<24 && (access(z) || access(z+3))) continue
         const k = 0.48+rng()*0.91
         add(tree,x,0,z,k,k,k,rng()*6.28)
         add(rock,x+side*1.2,-0.23,z,0.6+rng()*1.1,0.56+rng()*1.2,0.61+rng()*1.37,rng()*6.28,surface)
       }
-      for (let i = 0; i < 270; i++) {
-        const x = side*(4.9+rng()**1.3*10.8)-0.92
+      for (let i = 0; i < 425; i++) {
+        const x = side*(4.9+rng()**1.65*32)-0.92
         const z = -start-rng()*28, size = 0.32+rng()**2*1.38
+        if (Math.abs(x)>10 && Math.abs(x)<22 && access(z)) continue
         const isBush = i%7 === 0
         add(isBush ? shrub : weeds,x,0,z,size,size,size,rng()*6.28,dry)
         if (isBush) add(patch,x,0.008,z,1.39*size,1,1.39*size,0,contact)
       }
       for (let i=0; i<175; i++) {
         const isSmall = i>14
-        const x = side*((isSmall ? 2.68 : 6.73)+rng()*8.39)-0.92
+        const x = side*((isSmall ? 2.68 : 6.73)+rng()*28)-0.92
         const z = -start-rng()*28
         const k = (0.17+rng()**2)*(isSmall ? 0.119 : 0.52)
-        add(rock,x,0,z,k,k,k*1.5,rng()*6.28,surface)
+        const yaw = rng()*6.28
+        if (isSmall || Math.abs(x)>22 || !access(z)) add(rock,x,0,z,k,k,k*1.5,yaw,surface)
+      }
+      for (let i=0;i<13;i++) {
+        const size = 0.7+rng()*2.1
+        add(rock,side*(REACH+3+rng()*4),-0.35,-start-rng()*28,size,size*1.7,size*1.6,rng()*6,surface)
       }
     }
     for (const {x,z,yaw,variant} of wrecks) {
@@ -280,7 +341,7 @@ export async function road(scene, paint, soft) {
   }
 
   const board = sign('07   ➜',3.48)
-  board.position.set(6.21,2.62,0.36)
+  board.position.set(6.21,2.62,-3.2)
   board.rotation.y = -2.27
   const posts = model()
   for (const s of [-1,1]) posts.box(0x524b3c,s, -1.31,-0.063,0.086,2.64,0.08)
@@ -289,9 +350,9 @@ export async function road(scene, paint, soft) {
   const updateGate = shelter(scene,paint)
   return {
     fireSites, asphalt,
-    update(z) {
+    update(z,playerZ) {
       updateGate(z)
-      for (const {chunk,center} of chunks) chunk.visible = Math.abs(center-z) < 41
+      for (const {chunk,center} of chunks) chunk.visible = Math.min(Math.abs(center-z),Math.abs(center-playerZ)) < 41
     }
   }
 }
