@@ -1,5 +1,6 @@
 import { createScene } from './scene.js'
-import { createGame, STEP, DISTANCE, DASH_COOLDOWN, WAVES, upgrades } from './game.js'
+import { createGame, STEP, DISTANCE, DASH_COOLDOWN, WAVES, upgrades, turret } from './game.js'
+import { setupWorkshop } from './workshop.js'
 import { icon } from './icons.js'
 import { soundEffects } from './sound.js'
 
@@ -7,7 +8,7 @@ const $ = id => document.getElementById(id)
 const sound = soundEffects()
 const keys = new Set()
 const input = { x:0, z:0, dash:false }
-let game, scene, pointer, motorOn = false
+let game, scene, preview, pointer, motorOn = false
 let clock = 0, last = 0, accumulator = 0, deathAge = 0
 
 for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = icon(node.dataset.icon)
@@ -75,7 +76,8 @@ function hud() {
 }
 
 function inventory() {
-  $('inventory').innerHTML = Object.entries(game.ranks).filter(([,rank])=>rank)
+  const gun = game.truck.turret ? `<span title="${turret.name}">${icon(turret.icon)}</span>` : ''
+  $('inventory').innerHTML = gun + Object.entries(game.ranks).filter(([,rank])=>rank)
     .map(([key,rank])=>`<span title="${upgrades[key].name}">${icon(upgrades[key].icon)}<b>${rank}</b></span>`).join('')
 }
 
@@ -105,6 +107,7 @@ function closeDialog() {
 function help() {
   dialog('FIELD MANUAL','操作指南',`
     <div class="guide">
+      <p>${icon('wrench')}<span>出发前可在<b>改造工坊</b>免费换涂装、选装一件装备。重新开始时保留配置，刷新页面后恢复原厂。</span></p>
       <p>${icon('truck')}<span>留在金色圈内，补给车会自动前进。离开后停车，返回即可继续。守在车头两侧，更容易截住尸潮。</span></p>
       <p>${icon('dash')}<span><b>WASD / 方向键</b> 或按住拖动来移动。按<b>空格</b>或点冲刺按钮，短时间避开伤害。</span></p>
       <p>${icon('ammo')}<span>步枪自动攻击最近的丧尸。击杀获得经验，升级时点选强化或按 <b>1 / 2 / 3</b>。</span></p>
@@ -159,6 +162,7 @@ function menu() {
   game = null
   scene.reset()
   $('menu').hidden = false
+  $('workshop').hidden = true
   $('hud').hidden = $('pause').hidden = true
 }
 function start() {
@@ -170,10 +174,10 @@ function start() {
   game = createGame(Math.random,(type,a,b)=>{
     scene.event(type,a,b)
     sound.play(type)
-  })
+  },$('loadout').elements.equipment.value)
   inventory()
   hud()
-  $('menu').hidden = true
+  $('menu').hidden = $('workshop').hidden = true
   $('hud').hidden = $('pause').hidden = false
   last = performance.now()
   accumulator = 0
@@ -197,12 +201,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 window.addEventListener('keydown',e=>{
   if (!scene || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
   if (e.code === 'Escape') {
-    if (!game) closeDialog()
+    if (!$('workshop').hidden) $('back').click()
+    else if (!game) closeDialog()
     else if (game.phase === 'paused') resume()
     else pause()
     return
   }
   if (e.code === 'Enter' && e.target.tagName !== 'BUTTON') {
+    e.preventDefault()
     if (!game || ['won','lost'].includes(game.phase)) start()
     else if (game.phase === 'paused') resume()
     return
@@ -272,12 +278,14 @@ function frame(now) {
     deathAge = Math.min(scene.fallDuration,deathAge+elapsed)
     if (deathAge === scene.fallDuration) results()
   }
-  scene.render(game,clock,active || falling ? elapsed : 0,game?.hero.hp === 0 ? deathAge : 0)
+  if ($('workshop').hidden) scene.render(game,clock,active || falling ? elapsed : 0,game?.hero.hp === 0 ? deathAge : 0)
+  else preview(clock)
   requestAnimationFrame(frame)
 }
 
 try {
   scene = await createScene($('world'))
+  preview = setupWorkshop(scene,sound,start,menu)
   menu()
   frame(performance.now())
   $('loading').hidden = true

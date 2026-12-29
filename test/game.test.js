@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGame, STEP, DISTANCE, GATE_Z, RADIUS, WAVES, wrecks, ATTACK_COOLDOWN } from '../src/game.js'
+import { createGame, STEP, DISTANCE, GATE_Z, RADIUS, WAVES, wrecks, ATTACK_COOLDOWN, turret } from '../src/game.js'
 
 function seededGame(seed = 1) {
   return createGame(() => {
@@ -9,6 +9,86 @@ function seededGame(seed = 1) {
   })
 }
 const idle = { x: 0, z: 0 }
+
+test('the stock truck preserves the original opening and has no free upgrades', () => {
+  const original = createGame(() => 0.5)
+  const stock = createGame(() => 0.5, undefined, 'stock')
+  for (const game of [original,stock]) {
+    assert.equal(game.truck.turret, undefined)
+    assert.ok(Object.values(game.ranks).every(rank => !rank))
+    game.step(STEP, idle)
+    assert.equal(game.kills, 1)
+  }
+  assert.equal(JSON.stringify(stock), JSON.stringify(original))
+})
+
+test('turret skips rifle kills, credits its own kill once and keeps an independent cooldown', () => {
+  const shots = []
+  const game = createGame(() => 0.5, (type, source, target) => {
+    if (type === 'shot') shots.push([source, target.id])
+  }, 'turret')
+  const { hero, truck, enemies } = game
+  enemies.length = 3
+  Object.assign(enemies[0], { x:1.8, z:0, speed:0 })
+  Object.assign(enemies[1], { x:-2, z:0, hp:turret.damage, speed:0 })
+  Object.assign(enemies[2], { x:-3, z:0, speed:0 })
+  game.step(STEP, idle)
+  assert.deepEqual(shots, [[hero,1],[truck,2]])
+  assert.deepEqual([game.kills,game.xp], [2,2])
+  assert.ok(truck.turret.facing > 0)
+  game.phase = 'paused'
+  for (let i=0; i<60; i++) game.step(STEP, idle)
+  game.phase = 'playing'
+  for (let i=1; i<1/(STEP*turret.rate); i++) game.step(STEP, idle)
+  assert.equal(shots.length, 2)
+  game.step(STEP, idle)
+  assert.deepEqual(shots[2], [truck,3])
+  assert.equal(enemies[0].hp, 21-turret.damage)
+  assert.equal(hero.lastShot, STEP)
+})
+
+test('turret range is measured from the stopped truck even when the hero is out of reach', () => {
+  const game = createGame(() => 0.5, undefined, 'turret')
+  game.hero.x = 7
+  game.enemies.length = 1
+  const enemy = game.enemies[0]
+  Object.assign(enemy, { x:0, z:turret.range + 0.1, speed:0 })
+  game.step(STEP, idle)
+  assert.equal(enemy.hp, 21)
+  enemy.z = turret.range
+  game.step(STEP, idle)
+  assert.equal(enemy.hp, 21-turret.damage)
+  assert.equal(game.hero.lastShot, -1)
+})
+
+test('installed pulse and armor use the normal rank, effect, cap and restart path', () => {
+  for (const equipment of ['pulse','armor']) {
+    const fresh = () => createGame(() => 0.99, undefined, equipment)
+    const game = fresh()
+    assert.equal(game.ranks[equipment], 1)
+    assert.equal(game.truck.turret, undefined)
+    assert.equal(Object.values(game.ranks).reduce((sum,n) => sum+n), 1)
+    game.enemies.length = 1
+    Object.assign(game.enemies[0], { x:-1.35, z:0, hp:100, speed:0 })
+    game.step(STEP, idle)
+    if (equipment === 'pulse') {
+      assert.equal(game.enemies[0].hp, 100-40-26)
+      assert.equal(game.truck.hp, 160)
+    } else assert.equal(game.truck.hp, 160-8*0.75)
+    const max = equipment === 'pulse' ? 4 : 3
+    for (let rank=2; rank<=max; rank++) {
+      game.xp = game.required
+      game.step(STEP, idle)
+      game.choose(game.choices.indexOf(equipment))
+      assert.equal(game.ranks[equipment], rank)
+    }
+    game.xp = game.required
+    game.step(STEP, idle)
+    assert.equal(game.phase, 'upgrade')
+    assert.ok(!game.choices.includes(equipment))
+    assert.equal(fresh().ranks[equipment], 1)
+  }
+})
 
 test('escort range, stopping, resuming and pause', () => {
   const game = seededGame()

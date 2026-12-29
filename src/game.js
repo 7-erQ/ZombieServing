@@ -5,6 +5,7 @@ export const DASH_COOLDOWN = 3
 export const ATTACK_COOLDOWN = 1
 export const WAVES = [65, 140, 220]
 export const STEP = 1 / 60
+export const turret = { name:'自动机枪', icon:'turret', range:6, rate:4, damage:8 }
 
 // Hand-placed wrecks share the same position and heading for rendering and collision.
 export const wrecks = [
@@ -60,13 +61,15 @@ function avoidScenery(actor,radius) {
   }
 }
 
-export function createGame(random = Math.random, emit = () => {}) {
+export function createGame(random = Math.random, emit = () => {}, equipment = 'stock') {
   const hero = {
     x: 2.4, z: 0.85, hp: 100, maxHp: 100, facing: 0, lastShot: -1,
     dash: 0, cooldown: 0, dx: 0, dz: -1, hurt: 0
   }
   const truck = { x: 0, z: 0, hp: 160, maxHp: 160, hurt: 0 }
   const ranks = Object.fromEntries(Object.keys(upgrades).map(key => [key, 0]))
+  if (equipment === 'turret') truck.turret = { facing:0, lastShot:-1 }
+  if (equipment === 'pulse' || equipment === 'armor') ranks[equipment] = 1
   const enemies = []
   const game = {
     hero, truck, enemies, ranks, phase: 'playing', time: 0, moving: true,
@@ -191,6 +194,22 @@ export function createGame(random = Math.random, emit = () => {}) {
     }
   }
 
+  function fireTurret() {
+    const gun = truck.turret
+    if (game.time - gun.lastShot + 1e-9 < 1 / turret.rate) return
+    let target, nearest = turret.range
+    for (const enemy of enemies) {
+      if (enemy.hp <= 0) continue
+      const d = dist(truck, enemy)
+      if (d <= nearest) { target = enemy; nearest = d }
+    }
+    if (!target) return
+    gun.facing = Math.atan2(truck.x - target.x, truck.z - target.z)
+    gun.lastShot = game.time
+    emit('shot', truck, target)
+    wound(target, turret.damage)
+  }
+
   function advanceEnemies(dt) {
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i]
@@ -265,6 +284,7 @@ export function createGame(random = Math.random, emit = () => {}) {
     move(dt, input)
     spawnGroup(dt)
     shoot(dt)
+    if (truck.turret) fireTurret()
     advanceEnemies(dt)
     if (!hero.hp || !truck.hp) game.phase = 'lost'
     else if (game.distance >= DISTANCE) game.phase = 'won'

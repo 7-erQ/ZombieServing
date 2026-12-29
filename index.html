@@ -18,10 +18,41 @@
       <p>穿越尸潮，护送补给车抵达 <b>07</b> 号避难所。</p>
       <div class="actions">
         <button id="start" class="primary"><i data-icon="play"></i>开始护送<i data-icon="chevrons"></i></button>
+        <button id="modify" class="quiet"><i data-icon="wrench"></i>改造工坊</button>
         <button id="help" class="quiet"><i data-icon="book"></i>操作指南</button>
       </div>
     </div>
   </main>
+  <section id="workshop" class="layer" aria-labelledby="shopTitle" hidden>
+    <header>
+      <button id="back" title="返回主菜单 (Esc)" aria-label="返回主菜单"><i data-icon="back"></i></button>
+      <div>
+        <div class="brand">VEHICLE WORKSHOP</div>
+        <h2 id="shopTitle">改造工坊</h2>
+      </div>
+    </header>
+    <div id="turntable" aria-label="拖动旋转补给车"></div>
+    <div id="orbit">
+      <button id="turnLeft" aria-label="向左旋转"><i data-icon="left"></i></button>
+      <span><i data-icon="orbit"></i>拖动旋转</span>
+      <button id="turnRight" aria-label="向右旋转"><i data-icon="right"></i></button>
+    </div>
+    <form id="loadout" autocomplete="off">
+      <div>
+        <h3 id="paintTitle"><i data-icon="paint"></i>车身涂装<output id="paintName"></output></h3>
+        <div id="paints" role="radiogroup" aria-labelledby="paintTitle"></div>
+      </div>
+      <div>
+        <h3 id="gearTitle"><i data-icon="wrench"></i>车载装备<small>单选</small></h3>
+        <div id="gear" role="radiogroup" aria-labelledby="gearTitle"></div>
+        <output id="gearEffect"></output>
+      </div>
+      <div class="actions">
+        <button id="restore" type="button" class="quiet"><i data-icon="restore"></i>恢复原厂</button>
+        <button class="primary"><i data-icon="play"></i>开始护送<i data-icon="chevrons"></i></button>
+      </div>
+    </form>
+  </section>
   <div id="hud" hidden>
     <section id="vitals">
       <div class="stat"><i data-icon="person"></i><div><div class="row">幸存者<span id="hp"></span></div><div class="track"><div id="life"></div></div></div></div>

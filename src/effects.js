@@ -28,7 +28,7 @@ function batch(scene, geometry, material, count) {
   return { mesh, draw, flush }
 }
 
-export function effects(scene, soft, fireSites) {
+export function effects(scene, soft, fireSites, turretMuzzle) {
   const rng = seeded(781)
   const plane = new T.PlaneGeometry()
   const smudge = canvasMap(256,256,ctx => {
@@ -69,7 +69,7 @@ export function effects(scene, soft, fireSites) {
     if (type === 'pulse') shock = 0.42
     if (type === 'shot') {
       const end = new T.Vector3(b.x,b.kind === 'heavy' ? 1.62 : 1.18,b.z)
-      particles.push({type,age:0,end,life:0.073})
+      particles.push({type,age:0,end,life:0.073, turret:!!a.turret})
     }
     if (type === 'arc') {
       const from = new T.Vector3(a.x,1.28,a.z)
@@ -149,7 +149,7 @@ export function effects(scene, soft, fireSites) {
       const p = particles[i], age = p.age, f = age/p.life
       p.age += dt
       if (f > 1) { particles.splice(i,1); continue }
-      if (p.type === 'shot' && !p.start) p.start = muzzle.clone()
+      if (p.type === 'shot' && !p.start) p.start = (p.turret ? turretMuzzle : muzzle).clone()
       if (p.start) {
         const { start:a, end:b } = p
         const k = 0.013+0.033*(1-f)

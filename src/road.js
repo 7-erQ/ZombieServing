@@ -53,7 +53,7 @@ async function terrain(scene) {
   const ground = new T.Mesh(g, material)
   ground.receiveShadow = true
   scene.add(ground)
-  return dirt
+  return { dirt, asphalt }
 }
 
 function grass(seed, bush) {
@@ -196,7 +196,7 @@ function checkpoint() {
 }
 
 export async function road(scene, paint, soft) {
-  const [pickup, van, wagon, dirt] = await Promise.all([
+  const [pickup, van, wagon, { dirt, asphalt }] = await Promise.all([
     loadModel('Pickup'), loadModel('Van'), loadModel('Wagon'), terrain(scene)
   ])
   const junk = [pickup, van, wagon, pickup].map(model => model.children[0])
@@ -288,7 +288,7 @@ export async function road(scene, paint, soft) {
   scene.add(board)
   const updateGate = shelter(scene,paint)
   return {
-    fireSites,
+    fireSites, asphalt,
     update(z) {
       updateGate(z)
       for (const {chunk,center} of chunks) chunk.visible = Math.abs(center-z) < 41

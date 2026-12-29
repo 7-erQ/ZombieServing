@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { RADIUS } from './game.js'
-import { paintedMetal, radialMap } from './geometry.js'
+import { loadModel, paintedMetal, radialMap } from './geometry.js'
 import { makeTruck } from './truck.js'
+import { garage } from './garage.js'
 import { road } from './road.js'
 import { people } from './people.js'
 import { effects } from './effects.js'
@@ -13,7 +14,7 @@ function lens(renderer,view) {
   const camera = new T.OrthographicCamera(-1,1,1,-1,0,1)
   const uniforms = {
     frame:{value:target.texture}, depthMap:{value:target.depthTexture},
-    pixel:{value:new T.Vector2()}, menu:{value:1}
+    pixel:{value:new T.Vector2()}, menu:{value:1}, focus:{value:0}
   }
   const shader = new T.ShaderMaterial({
     uniforms,
@@ -26,7 +27,7 @@ function lens(renderer,view) {
     fragmentShader:`
       uniform sampler2D frame, depthMap;
       uniform vec2 pixel;
-      uniform float menu;
+      uniform float menu, focus;
       varying vec2 coord;
       float depth(vec2 uv) {
         return ${(view.near*view.far).toFixed(2)} / (${view.far.toFixed(2)} - ${(view.far-view.near).toFixed(2)} * texture2D(depthMap,uv).x);
@@ -50,6 +51,7 @@ function lens(renderer,view) {
         vec2 p = coord-0.5;
         float grain = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(0.06711,0.005837))));
         float blur = smoothstep(mix(0.23,0.108,menu),0.52,abs(p.y-p.x*0.042));
+        if (focus > 0.) blur = smoothstep(2.8,6.4,depth(coord)-focus);
         float radius = blur * mix(0.0078,0.011,menu);
         vec3 col = texture2D(frame,coord).rgb;
         if (blur > 0.017) {
@@ -80,8 +82,9 @@ function lens(renderer,view) {
       target.setSize(w,h)
       uniforms.pixel.value.set(1/w,1/h)
     },
-    draw(scene,view,menu) {
+    draw(scene,view,menu,focus = 0) {
       uniforms.menu.value = menu ? 1 : 0
+      uniforms.focus.value = focus
       renderer.setRenderTarget(target)
       renderer.render(scene,view)
       renderer.setRenderTarget(null)
@@ -146,15 +149,17 @@ export async function createScene(canvas) {
   sun.shadow.radius = 2.1
   scene.add(sun, sun.target, new T.HemisphereLight(0xc9deff,0xc7a079,0.53))
   const paint = paintedMetal(), soft = radialMap()
-  const [terrain, truck, cast, sky] = await Promise.all([
-    road(scene,paint,soft), makeTruck(scene,soft), people(scene),
+  const [terrain, vehicle, fittings, cast, sky] = await Promise.all([
+    road(scene,paint,soft), loadModel('Convoy'), loadModel('Workshop'), people(scene),
     new T.TextureLoader().loadAsync(import.meta.env.BASE_URL + 'textures/daylight.jpg')
   ])
   sky.colorSpace = T.SRGBColorSpace
   sky.mapping = T.EquirectangularReflectionMapping
   scene.environment = sky
   scene.environmentIntensity = 1.22
-  const fx = effects(scene,soft,terrain.fireSites)
+  const truck = makeTruck(vehicle,soft,fittings)
+  scene.add(vehicle)
+  const fx = effects(scene,soft,terrain.fireSites,truck.muzzle)
   const mark = markers(scene), post = lens(renderer,camera), intro = titleCast()
   const center = new T.Vector3()
   let resized = true
@@ -171,8 +176,22 @@ export async function createScene(canvas) {
   resize()
   window.addEventListener('resize',resize)
 
+  let shop
+  function preview(stage,yaw,time) {
+    shop ??= garage(fittings.getObjectByName('Bay'), camera.clone(), sky, terrain.asphalt, soft)
+    if (resized || vehicle.parent !== shop.room) {
+      shop.fit(stage)
+      shop.room.add(vehicle)
+      resized = false
+    }
+    truck.update(intro.truck,time,true,yaw)
+    shop.shadow.rotation.y = yaw
+    post.draw(shop.room,shop.camera,false,shop.camera.focus)
+  }
+
   function render(run, time, dt, deathAge = 0) {
     if (run && run.phase !== 'playing' && !dt && !resized) return
+    if (vehicle.parent !== scene) scene.add(vehicle)
     resized = false
     const menu = !run, game = run ?? intro
     const z = game.truck.z
@@ -193,11 +212,11 @@ export async function createScene(canvas) {
     sun.target.position.z = z
     scene.fog.density = menu ? 0.0066 : 0.0031
     terrain.update(z)
-    truck(game.truck,time,menu)
+    truck.update(game.truck,time,menu)
     mark(game,menu,time)
     cast.update(game.hero,game.enemies,game.time ?? time,fx.fallen,deathAge)
     fx.update(game,time,dt,camera,menu,cast)
     post.draw(scene,camera,menu)
   }
-  return { render, event:fx.event, reset:fx.reset, fallDuration:cast.fallDuration }
+  return { render, preview, equip:truck.equip, event:fx.event, reset:fx.reset, fallDuration:cast.fallDuration }
 }

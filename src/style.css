@@ -56,6 +56,128 @@ h1 {
 .primary:hover,.primary:focus-visible { background:#ffd473 }
 .quiet { font-size:clamp(15px,1.12vw,21px); letter-spacing:.06em; color:#fcf2dc; height:3.2em; padding:0 .45em }
 .quiet:hover { color:var(--gold) }
+#modify { border:1px solid #f4ddaa8c; background:#15171191; padding:0 1.14em; height:4em }
+#modify i { color:var(--gold) }
+#modify:hover { border-color:var(--gold); background:#28251beb }
+#workshop {
+  --gap:clamp(16px,2.65vh,36px);
+  display:grid; padding:var(--edge);
+  grid-template-columns:1fr clamp(345px,29vw,508px);
+  grid-template-rows:auto 1fr auto;
+  gap:0 var(--edge);
+  background:linear-gradient(270deg,#0b0e0efa,#101312eb 26%,#14161180 35%,transparent 48%),
+    linear-gradient(180deg,#090b0bbf,transparent 25%,transparent 68%,#090b0bcf);
+}
+#workshop header,#orbit,#orbit span,#loadout h3 { display:flex; align-items:center }
+#workshop header { gap:clamp(17px,1.6vw,28px) }
+#workshop .brand { font-size:clamp(11px,.92vw,16px); letter-spacing:.23em }
+#shopTitle { font-size:clamp(33px,3.17vw,58px); margin:6px 0 0; line-height:1.1; mask-image:url('/wear.svg') }
+#back,#orbit button {
+  border:1px solid #fff2d24f; background:#12151297; width:43px; height:43px;
+  display:grid; place-items:center; padding:0;
+}
+#back:hover,#orbit button:hover { color:var(--gold); border-color:var(--gold) }
+#turntable { grid-area:2/1; cursor:grab; touch-action:none }
+#turntable:active { cursor:grabbing }
+#orbit { grid-area:3/1; justify-self:center; gap:19px; font-size:15px }
+#orbit span { gap:9px; letter-spacing:.09em; text-shadow:0 1px 5px #080907 }
+#orbit span i { color:var(--gold); font-size:1.2em }
+#orbit button { width:38px; height:38px; border-radius:50% }
+#loadout {
+  grid-area:1/2/4/3; align-self:center; display:grid; gap:var(--gap);
+  margin-top:clamp(40px,6vh,80px); max-height:calc(100vh - var(--edge)*2 - 62px);
+  overflow-y:auto; scrollbar-width:thin; touch-action:pan-y;
+  font-size:clamp(14px,min(1.09vw,1.8vh),20px); padding:4px;
+}
+#loadout h3 { gap:.58em; font-size:1.32em; letter-spacing:.06em; margin:0 0 .82em }
+#loadout h3 i { color:var(--gold); font-size:.89em }
+#loadout h3 output,#loadout small { margin-left:auto; font-size:.76em; font-weight:400; color:#d1c8b6 }
+#loadout h3 output { color:var(--gold) }
+#paints,#gear { display:grid; gap:.62em }
+#paints { grid-template-columns:repeat(6,1fr) }
+#loadout label { position:relative; cursor:pointer }
+#loadout input { position:absolute; inset:0; margin:0; width:100%; height:100%; opacity:0; cursor:pointer }
+#paints label {
+  height:clamp(39px,5.65vh,63px); background:linear-gradient(150deg,#fff2,transparent 56%,#0004),var(--paint);
+  box-shadow:inset 0 0 0 1px #fff2;
+}
+#paints label:has(:checked) { outline:2px solid var(--gold); outline-offset:2px }
+#paints label:hover { filter:brightness(1.17) }
+#loadout label:has(:checked)::after {
+  content:""; position:absolute; top:50%; right:1.2em; width:.4em; height:.83em; margin-top:-.61em;
+  transform:rotate(45deg); border:solid var(--gold); border-width:0 .17em .17em 0; pointer-events:none;
+}
+#paints label:has(:checked)::after { right:45%; border-color:white; filter:drop-shadow(0 1px 1px #000) drop-shadow(0 0 1px #000b) }
+#gear label {
+  display:grid; align-items:center; grid-template-columns:2.6em 1fr; gap:.32em .85em;
+  border:1px solid #f7e4bd38; background:linear-gradient(110deg,#383b35b3,#262823af);
+  padding:clamp(10px,1.5vh,22px) 2.8em clamp(10px,1.5vh,22px) 1em;
+}
+#gear label:hover { border-color:#e8d4ab8c }
+#gear label:has(:checked) {
+  border-color:var(--gold); background:linear-gradient(105deg,#5c4721e8,#30291dd9);
+  box-shadow:inset 3px 0 var(--gold);
+}
+#gear label:has(:checked) svg,#gear label:has(:checked) strong { color:var(--gold) }
+#gear svg { grid-row:1/3; font-size:1.76em; stroke-width:1.55; justify-self:center }
+#gear strong { font-size:1.17em; letter-spacing:.05em }
+#gear span,#gearEffect { font-size:.93em; color:#ded8ca; line-height:1.55 }
+#gearEffect { display:none }
+#loadout .actions { gap:1.35em; justify-content:space-between }
+#loadout .quiet { font-size:1em; padding:0 }
+#restore:disabled { color:#9c9d94; cursor:default }
+#loadout .primary { font-size:1.18em; height:3.19em; flex:1; padding:0 .8em }
+#loadout label:has(:focus-visible) { outline:2px solid white; outline-offset:2px }
+
+@media (max-height:720px), (max-width:1024px) {
+  #workshop { --gap:15px; grid-template-columns:1fr clamp(303px,33vw,380px); gap:0 12px }
+  #loadout { font-size:13px; margin-top:52px; max-height:calc(100vh - var(--edge)*2 - 52px) }
+  #gear label { padding:9px 2.4em 9px .9em }
+  #loadout h3 { margin-bottom:.62em; font-size:1.21em }
+}
+@media (max-height:635px), (max-aspect-ratio:1/1), (max-width:720px) {
+  #workshop { --gap:clamp(9px,2vh,17px) }
+  #workshop header { gap:13px }
+  #back { width:36px; height:36px }
+  #shopTitle { font-size:25px; margin:0 }
+  #workshop .brand { display:none }
+  #orbit { gap:11px; font-size:13px }
+  #orbit button { height:34px; width:34px }
+  #loadout { font-size:13px; gap:var(--gap) }
+  #loadout h3 { margin-bottom:9px; font-size:1.15em }
+  #paints,#gear { gap:6px }
+  #paints label { height:clamp(29px,5vh,45px) }
+  #gear { grid-template-columns:repeat(4,1fr) }
+  #gear label { grid-template-columns:1fr; padding:8px 0; justify-items:center; gap:4px }
+  #gear label:has(:checked) { box-shadow:inset 0 -2px var(--gold) }
+  #gear svg { font-size:1.43em }
+  #gear strong { font-size:12px; letter-spacing:0 }
+  #gear label:has(:checked)::after,#gear span { display:none }
+  #gearEffect { display:block; min-height:3.1em; padding-top:7px; font-size:13px }
+  #loadout .primary { height:2.9em }
+}
+@media (max-aspect-ratio:1/1) {
+  #workshop {
+    grid-template-columns:1fr; grid-template-rows:auto 1fr auto auto;
+    background:linear-gradient(0deg,#0d1010 0%,#101311fa 32%,#0e110f91 46%,transparent 60%,transparent 85%,#131514ce 96%,#131514f0);
+  }
+  #loadout { width:min(100%,560px); justify-self:center; grid-area:4/1; margin:var(--gap) 0 0; max-height:none }
+}
+@media (max-height:650px) and (max-aspect-ratio:1/1) {
+  #workshop { --gap:9px; padding-block:12px }
+  #paints label { height:30px }
+  #gear label { padding-block:6px }
+  #gearEffect { font-size:12px }
+}
+@media (max-height:400px) and (orientation:landscape), (max-width:660px) and (orientation:landscape) {
+  #workshop { grid-template-columns:1fr min(46vw,301px); --gap:8px }
+  #loadout { margin-top:43px; max-height:calc(100vh - 67px); font-size:12px }
+  #gear label { padding-block:6px }
+  #gear strong,#gearEffect { font-size:11px }
+  #loadout h3 { margin-bottom:7px }
+  #loadout .primary i:last-child { display:none }
+}
+
 #tools { position:fixed; top:var(--edge); right:var(--edge); display:flex; gap:10px }
 #tools button {
   display:grid; place-items:center; width:42px; height:42px; padding:0; color:#fff7df;
@@ -167,6 +289,8 @@ kbd { border:1px solid #fff6dd6e; border-radius:3px; padding:3px 6px; font-size:
   .primary i:last-child { margin-left:0.49em }
 }
 @media (max-width:700px) {
+  .start-copy .actions { gap:12px; flex-wrap:wrap; max-width:89vw }
+  #modify { height:3.6em; padding:0 .85em }
   #vitals { width:min(43vw,180px); gap:10px }
   .stat { gap:5px; grid-template-columns:1.9em 1fr }
   .stat i { font-size:1.2em }
@@ -191,6 +315,13 @@ kbd { border:1px solid #fff6dd6e; border-radius:3px; padding:3px 6px; font-size:
   .guide p { font-size:14px }
   #panel .actions { gap:14px; margin-top:20px }
 }
+@media (max-width:520px), (max-width:930px) and (orientation:landscape) {
+  .start-copy .actions { display:grid; grid-template-columns:auto auto; width:max-content; gap:8px 16px }
+  #help { justify-self:start; padding-left:0 }
+}
+@media (max-width:520px) and (orientation:portrait) {
+  .start-copy { margin-bottom:5vh }
+}
 @media (max-height:540px) and (orientation:landscape) {
   :root { --edge:12px }
   h1 { font-size:8.3vw }
@@ -198,6 +329,7 @@ kbd { border:1px solid #fff6dd6e; border-radius:3px; padding:3px 6px; font-size:
   .start-copy p { font-size:1.72vw }
   .start-copy .actions { margin-top:6vh }
   .primary,.quiet { height:2.85em; font-size:14px }
+  #modify { height:2.85em }
   h2 { margin:4px 0 10px; font-size:28px }
   #panel .actions { margin-top:15px }
   #notice { top:61px; font-size:12px; padding:5px 28px }

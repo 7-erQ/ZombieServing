@@ -1,16 +1,43 @@
 import * as T from 'three'
-import { canvasMap, loadModel, seeded } from './geometry.js'
+import { canvasMap, seeded } from './geometry.js'
 
-export async function makeTruck(scene, soft) {
-  const vehicle = await loadModel('Convoy')
+export const factoryPaint = '#ba8952'
+
+export function makeTruck(vehicle, soft, fittings) {
   const tires = vehicle.children.filter(mesh => mesh.name.startsWith('Wheel'))
   const body = new T.Group()
   for (const mesh of [...vehicle.children]) {
     if (!tires.includes(mesh)) body.add(mesh)
   }
   vehicle.add(body)
-  vehicle.rotation.y = Math.PI
-  scene.add(vehicle)
+
+  // The wheels share the finish atlas. Restrict the tint to the body and its sand paint.
+  const shell = body.getObjectByName('Convoy')
+  const tint = new T.Color(0xffffff)
+  const sand = new T.Color(factoryPaint)
+  shell.material = shell.material.clone()
+  shell.material.onBeforeCompile = shader => {
+    shader.uniforms.finish = { value:tint }
+    shader.fragmentShader = 'uniform vec3 finish;\n' + shader.fragmentShader.replace(
+      '#include <map_fragment>', `
+      #include <map_fragment>
+      vec3 coat = diffuseColor.rgb;
+      float mask = smoothstep(0.035,0.19,coat.r-coat.b)
+                 * smoothstep(0.008,0.06,coat.g-coat.b);
+      diffuseColor.rgb *= mix(vec3(1.),finish,mask);
+      `)
+  }
+  const turret = fittings.getObjectByName('Turret')
+  const tip = turret.getObjectByName('BarrelTip')
+  const muzzle = new T.Vector3()
+  const modules = { turret, pulse:fittings.getObjectByName('Pulse'), armor:fittings.getObjectByName('Armor') }
+  for (const mesh of Object.values(modules)) body.add(mesh)
+
+  function equip(color, equipment) {
+    tint.set(color)
+    tint.setRGB(tint.r/sand.r, tint.g/sand.g, tint.b/sand.b)
+    for (const [key,mesh] of Object.entries(modules)) mesh.visible = key === equipment
+  }
 
   const rng = seeded(7)
   const marking = canvasMap(384,256,ctx => {
@@ -40,12 +67,18 @@ export async function makeTruck(scene, soft) {
     }
   }
 
-  return ({z, hurt = 0}, time, menu) => {
+  function update({z, hurt = 0, turret:gun}, time, menu, yaw = 0) {
+    vehicle.rotation.y = Math.PI + yaw
     vehicle.position.z = z
     decal.rotation.z = menu ? 0 : Math.PI
     body.position.y = Math.sin(z*5.6)*0.019
     body.rotation.z = Math.sin(time*4)*0.002 + hurt*0.05
     for (const tire of tires) tire.rotation.x = -z/0.504
     for (const lamp of lamps) lamp.opacity = 0.91+Math.sin(time*24)*0.048
+    if (turret.visible) {
+      turret.rotation.y = gun?.facing ?? 0
+      tip.getWorldPosition(muzzle)
+    }
   }
+  return { equip, update, muzzle }
 }
